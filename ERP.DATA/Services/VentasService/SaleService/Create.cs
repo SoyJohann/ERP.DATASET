@@ -1,8 +1,10 @@
+using ERP.DATA.Services.CajaService;
 using ERP.TRAN.CrossLayers.API.Base.ResultPattern;
 using ERP.TRAN.CrossLayers.API.Pos.Payments.Enums;
 using ERP.TRAN.CrossLayers.API.Pos.Sales.Enums;
 using ERP.TRAN.CrossLayers.API.Pos.Sales.Requests;
 using ERP.TRAN.CrossLayers.API.Pos.Sales.Responses;
+using ERP.TRAN.CrossLayers.API.Pos.Shifts.Enums;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Payments;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Sales;
 using ERP.TRAN.CrossLayers.Core.Utilities.Base.Enums;
@@ -36,6 +38,47 @@ public partial class SaleService
             return Result<SaleDetailDto>.Failure(new Error("Sale.WarehouseStoreMismatch",
                 "La bodega seleccionada no pertenece a la tienda indicada."));
 
+        // NUEVO (caja): si la venta viene de un turno de caja, debe quedar amarrada
+        // a ese turno/terminal y validarse contra el usuario, la tienda y la bodega.
+        PosShift? shift = null;
+        if (request.PosShiftId.HasValue)
+        {
+            shift = await context.PosShifts
+                .Include(s => s.PosTerminal)
+                .FirstOrDefaultAsync(s => s.Id == request.PosShiftId.Value, cancellationToken);
+
+            if (shift is null)
+                return Result<SaleDetailDto>.Failure(new Error("Sale.ShiftNotFound",
+                    "El turno de caja no existe."));
+
+            if (shift.Status != PosShiftStatus.Open)
+                return Result<SaleDetailDto>.Failure(new Error("Sale.ShiftClosed",
+                    "El turno de caja ya está cerrado. Abra una caja nueva para vender."));
+
+            if (shift.CajeroId != request._CreatorAuth0Id)
+                return Result<SaleDetailDto>.Failure(new Error("Sale.ShiftNotOwned",
+                    "El turno de caja no pertenece al usuario autenticado."));
+
+            if (shift.PosTerminal is null)
+                return Result<SaleDetailDto>.Failure(new Error("Sale.ShiftTerminalMissing",
+                    "El turno de caja no tiene una terminal asociada."));
+
+            if (request.PosTerminalId.HasValue && request.PosTerminalId.Value != shift.PosTerminalId)
+                return Result<SaleDetailDto>.Failure(new Error("Sale.ShiftTerminalMismatch",
+                    "La terminal de caja no corresponde al turno indicado."));
+
+            if (shift.PosTerminal.StoreId != request.StoreId)
+                return Result<SaleDetailDto>.Failure(new Error("Sale.ShiftStoreMismatch",
+                    "La tienda de la venta no corresponde a la tienda del turno de caja."));
+
+            if (shift.PosTerminal.WarehouseId != request.WarehouseId)
+                return Result<SaleDetailDto>.Failure(new Error("Sale.ShiftWarehouseMismatch",
+                    "La bodega de la venta no corresponde a la bodega del turno de caja."));
+
+            // Si el cliente HTTP no envió la terminal, se toma la del turno.
+            request.PosTerminalId = shift.PosTerminalId;
+        }
+
         return await Result<SaleDetailDto>.TryAsync(async () =>
         {
             await using var tx = await context.Database.BeginTransactionAsync(cancellationToken);
@@ -46,6 +89,8 @@ public partial class SaleService
                 ClientId = request.ClientId,
                 WarehouseId = request.WarehouseId,
                 StoreId = request.StoreId,
+                PosTerminalId = shift?.PosTerminalId ?? request.PosTerminalId,
+                PosShiftId = shift?.Id,
                 Status = SaleStatus.Completed,
                 Notes = request.Notes,
                 CreatedBy = request._CreatorAuth0Id,
@@ -171,6 +216,20 @@ public partial class SaleService
 
             // Guardar cambios finales para generar las PKs de SaleLineItems y SalePayment
             await context.SaveChangesAsync(cancellationToken);
+
+            // Actualizar el turno de caja en la misma transacción. Si el turno
+            // se cerró mientras se confirmaba la venta, esto lanza y revierte todo.
+            if (shift is not null)
+            {
+                await PosShiftTotals.AddSaleAsync(
+                    context,
+                    shift.Id,
+                    payment.Method,
+                    payment.Amount,
+                    sale.Total,
+                    cancellationToken);
+            }
+
             await tx.CommitAsync(cancellationToken);
 
             // Mapear los DTOs de salida con los IDs persistidos

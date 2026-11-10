@@ -67,7 +67,17 @@ public partial class ReportesService
                     var efectivo = pagos.Where(p => p.Method == PaymentMethod.Cash).Sum(p => p.Amount);
                     var tarjeta = pagos.Where(p => p.Method is PaymentMethod.DebitCard or PaymentMethod.CreditCard).Sum(p => p.Amount);
                     var transf = pagos.Where(p => p.Method is PaymentMethod.BankTransfer or PaymentMethod.Nequi).Sum(p => p.Amount);
-                    var credito = pagos.Where(p => p.Method == PaymentMethod.Credit).Sum(p => p.Amount);
+                    var credito = g.Sum(s =>
+                    {
+                        if (!s.Payments.Any(p => p.Method == PaymentMethod.Credit))
+                            return 0m;
+
+                        var abonos = s.Payments
+                            .Where(p => p.Method != PaymentMethod.Credit)
+                            .Sum(p => p.Amount);
+
+                        return Math.Max(0m, s.Total - abonos);
+                    });
 
                     return new CajaMasVendedoraItemDto(
                         g.Key.TerminalId,

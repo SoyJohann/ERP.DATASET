@@ -1,3 +1,4 @@
+using ERP.DATA.Services.CajaService;
 using ERP.TRAN.CrossLayers.API.Base.ResultPattern;
 using ERP.TRAN.CrossLayers.API.Pos.Sales.Requests;
 using ERP.TRAN.CrossLayers.API.Pos.Sales.Responses;
@@ -5,7 +6,6 @@ using ERP.TRAN.CrossLayers.API.Pos.Sales.Enums;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Sales;
 using ERP.TRAN.CrossLayers.Core.Utilities.Base.Enums;
 using Microsoft.EntityFrameworkCore;
-using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Sales;
 
 namespace ERP.DATA.Services.VentasService.SaleService;
 
@@ -30,6 +30,7 @@ public partial class SaleService
         var sale = await context.Sales
             .Include(s => s.Client)
             .Include(s => s.Warehouse)
+            .Include(s => s.Payments)
             .Include(s => s.Lines)
                 .ThenInclude(l => l.ProductoVariante).ThenInclude(v => v.ProductoBase)
             .Include(s => s.Lines)
@@ -46,14 +47,32 @@ public partial class SaleService
         {
             await using var tx = await context.Database.BeginTransactionAsync(cancellationToken);
 
+            // Cantidades ya devueltas antes de esta anulación, para no devolver
+            // inventario ni dinero dos veces por la misma línea.
+            var lineIds = sale.Lines.Select(l => l.Id).ToList();
+            var returnedByLine = lineIds.Count == 0
+                ? new Dictionary<int, int>()
+                : await context.SaleReturns
+                    .Where(r => r.SaleLineItemId.HasValue && lineIds.Contains(r.SaleLineItemId.Value))
+                    .GroupBy(r => r.SaleLineItemId!.Value)
+                    .Select(g => new { LineId = g.Key, Quantity = g.Sum(r => r.Quantity) })
+                    .ToDictionaryAsync(x => x.LineId, x => x.Quantity, cancellationToken);
+
+            decimal remainingRefund = 0m;
+
             foreach (var line in sale.Lines)
             {
+                var yaDevuelto = returnedByLine.GetValueOrDefault(line.Id);
+                var pendiente = line.Quantity - yaDevuelto;
+                if (pendiente <= 0)
+                    continue;
+
                 await StockHelper.ReturnInventoryAsync(
                     context,
                     sale.WarehouseId,
                     line.ProductoVarianteId,
                     line.UnidadProductoId,
-                    line.Quantity,
+                    pendiente,
                     $"Anulación venta #{sale.Id}: {motivo}",
                     createdBy,
                     sale.Id,
@@ -66,18 +85,31 @@ public partial class SaleService
                     ClientId = sale.ClientId,
                     ProductoVarianteId = line.ProductoVarianteId,
                     UnidadProductoId = line.UnidadProductoId,
-                    Quantity = line.Quantity,
+                    Quantity = pendiente,
                     Motivo = motivo,
                     IsFullCancellation = true,
                     CreatedBy = createdBy,
                     CreatedAt = DateTime.UtcNow
                 });
+
+                remainingRefund += PosShiftTotals.CalculateRefundAmount(line.LineTotal, line.Quantity, pendiente);
             }
 
             sale.Status = SaleStatus.Cancelled;
             sale.Notes = string.IsNullOrWhiteSpace(sale.Notes)
                 ? $"Anulada: {motivo}"
                 : $"{sale.Notes}\nAnulada: {motivo}";
+
+            // Ajustar el turno de caja por el saldo pendiente de la venta.
+            // Las devoluciones parciales anteriores ya ajustaron el turno cuando ocurrieron.
+            if (remainingRefund > 0m)
+            {
+                var shiftToAdjust = await PosShiftTotals.FindShiftToAdjustAsync(context, sale, createdBy, cancellationToken);
+                if (shiftToAdjust is not null)
+                {
+                    await PosShiftTotals.SubtractRefundAsync(context, shiftToAdjust.Id, sale, remainingRefund, cancellationToken);
+                }
+            }
 
             // Encolar nota crédito si la venta tiene factura validada ante la DIAN.
             var tieneFacturaValidada = await context.DocumentosElectronicos
@@ -132,6 +164,7 @@ public partial class SaleService
         var sale = await context.Sales
             .Include(s => s.Client)
             .Include(s => s.Warehouse)
+            .Include(s => s.Payments)
             .Include(s => s.Lines)
                 .ThenInclude(l => l.ProductoVariante).ThenInclude(v => v.ProductoBase)
             .Include(s => s.Lines)
@@ -223,6 +256,18 @@ public partial class SaleService
                     CreatedAt = DateTime.UtcNow,
                     RowVersion = Array.Empty<byte>()
                 });
+            }
+
+            // Ajustar el turno de caja por la devolución parcial. El valor se calcula
+            // proporcional a la cantidad devuelta sobre el total de la línea.
+            var refundAmount = PosShiftTotals.CalculateRefundAmount(line.LineTotal, line.Quantity, quantity);
+            if (refundAmount > 0m)
+            {
+                var shiftToAdjust = await PosShiftTotals.FindShiftToAdjustAsync(context, sale, createdBy, cancellationToken);
+                if (shiftToAdjust is not null)
+                {
+                    await PosShiftTotals.SubtractRefundAsync(context, shiftToAdjust.Id, sale, refundAmount, cancellationToken);
+                }
             }
 
             await context.SaveChangesAsync(cancellationToken);

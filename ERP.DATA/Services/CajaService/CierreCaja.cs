@@ -11,9 +11,16 @@ public partial class CajaManager
 {
     public async Task<PosShiftDetailDto> CierreCaja(CloseShiftRequest request, CancellationToken cancellationToken)
     {
+        await using var tx = await _context.Database.BeginTransactionAsync(cancellationToken);
+
+        // Bloquear la fila del turno para que no se cuele una venta concurrente
+        // entre el recálculo de totales y el cierre definitivo.
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM \"PosShifts\" WHERE \"Id\" = {request.PosShiftId} FOR UPDATE",
+            cancellationToken);
+
         // 1. Traer el turno abierto SIN includes: solo necesitamos la entidad
-        //    rastreada para poder modificarla y guardarla. Sus totales de venta
-        //    (CashSales, CardSales, etc.) ya vienen precalculados en la tabla.
+        //    rastreada para poder modificarla y guardarla.
         var turno = await _context.PosShifts
             .FirstOrDefaultAsync(s => s.Id == request.PosShiftId && s.Status == PosShiftStatus.Open, cancellationToken);
 
@@ -32,6 +39,16 @@ public partial class CajaManager
 
         decimal totalIncomes = movementTotals.FirstOrDefault(x => x.Type == PosShiftMovementType.Income)?.Total ?? 0m;
         decimal totalExpenses = movementTotals.FirstOrDefault(x => x.Type == PosShiftMovementType.Expense)?.Total ?? 0m;
+
+        // 2.1. Recalcular los totales de venta desde las ventas completadas y las
+        //      devoluciones procesadas durante el turno. Así el arqueo no depende
+        //      de incrementos acumulados que se hayan podido perder.
+        //      Usamos el mismo instante para el corte y para ClosedAt: cualquier
+        //      devolución posterior queda para el siguiente turno.
+        var closedAt = DateTime.UtcNow;
+        turno.CashAdditions = totalIncomes;
+        turno.CashWithdrawals = totalExpenses;
+        await PosShiftTotals.RecalculateAsync(_context, turno, closedAt, cancellationToken);
 
         // 3. Datos de solo lectura para el DTO (terminal y cajero):
         //    proyecciones puntuales, sin traer las entidades completas.
@@ -73,11 +90,12 @@ public partial class CajaManager
 
         // 6. Actualizar estado y fecha
         turno.Status = PosShiftStatus.Closed;
-        turno.ClosedAt = DateTime.UtcNow;
+        turno.ClosedAt = closedAt;
         turno.Notes = request.Notes;
 
-        // 7. Guardar cambios (turno ya está siendo rastreado por el contexto)
+        // 7. Guardar cambios y confirmar la transacción (turno ya está rastreado)
         await _context.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
 
         // 8. Ensamblar el DTO final combinando lo calculado + lo proyectado
         return new PosShiftDetailDto(

@@ -32,6 +32,14 @@ public sealed class CreateSaleRequest : BaseCreateRequest
         // NUEVO (#16): StoreId tiene default 1, pero si llega 0 o negativo no debe pasar.
         if (StoreId <= 0)
             list.Add("Seleccione una tienda.");
+        // NUEVO (caja): si se envía turno/terminal deben ser ids válidos.
+        if (PosShiftId.HasValue && PosShiftId.Value <= 0)
+            list.Add("El turno de caja es inválido.");
+        if (PosTerminalId.HasValue && PosTerminalId.Value <= 0)
+            list.Add("La terminal de caja es inválida.");
+        // NUEVO (caja): una venta con terminal POS debe quedar amarrada a un turno.
+        if (PosTerminalId.HasValue && !PosShiftId.HasValue)
+            list.Add("Debe indicar el turno de caja para la terminal seleccionada.");
         // FIX: PaymentAmount no se validaba y podía llegar negativo, contaminando
         // los cálculos de saldo/estado de pago desde la creación de la venta.
         if (PaymentAmount < 0)

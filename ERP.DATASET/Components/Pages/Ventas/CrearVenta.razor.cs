@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using ERP.DATA.Services.InventarioService.CategoriaService;
 using ERP.DATA.Services.InventarioService.WarehouseService;
 using ERP.DATA.Services.VentasService.ClientService;
@@ -54,6 +55,8 @@ public partial class CrearVenta
     // Métodos de pago y caja
     private decimal _paymentAmount;
     private PaymentMethod _paymentMethod = PaymentMethod.Cash;
+    private int _currentUserId;
+    private string _currentUserName = "Cajero";
 
     // Filtros de catálogo visual
     private bool _showCatalogGrid = false;
@@ -113,8 +116,16 @@ public partial class CrearVenta
         {
             // Obtener usuario actual
             var userId = await UserManager.GetUserId();
+            _currentUserId = userId ?? 0;
+            if (_currentUserId <= 0)
+            {
+                _error = "No se pudo identificar el usuario autenticado.";
+                return;
+            }
+            _currentUserName = (await UserManager.GetClaims(ClaimTypes.Name)).FirstOrDefault()?.Value ?? "Cajero";
+
             // Obtener turno activo
-            _turnoActivo = await CajaManager.GetActiveShiftForUserAsync(userId ?? 0, default);
+            _turnoActivo = await CajaManager.GetActiveShiftForUserAsync(_currentUserId, default);
             if (_turnoActivo == null)
             {
                 _error = "No tiene una caja abierta. Debe abrir turno antes de vender.";
@@ -477,6 +488,13 @@ public partial class CrearVenta
             return;
         }
 
+        if (_turnoActivo is null)
+        {
+            _error = "No tiene una caja abierta. Debe abrir turno antes de vender.";
+            await PlayAudioError();
+            return;
+        }
+
         if (_paymentMethod == PaymentMethod.Cash && _paymentAmount < CartTotal)
         {
             _error = $"El monto recibido ({_paymentAmount:C0}) es menor que el total de la venta ({CartTotal:C0}).";
@@ -492,11 +510,14 @@ public partial class CrearVenta
             var request = new CreateSaleRequest
             {
                 ClientId = _clientId,
-                WarehouseId = _warehouseId,
-                StoreId = _turnoActivo!.StoreId,
+                WarehouseId = _turnoActivo.WarehouseId,
+                StoreId = _turnoActivo.StoreId,
+                PosShiftId = _turnoActivo.ShiftId,
+                PosTerminalId = _turnoActivo.PosTerminalId,
                 Notes = _notes,
-                _CreatorAuth0Id = 1,
+                _CreatorAuth0Id = _currentUserId,
                 PaymentAmount = _paymentMethod == PaymentMethod.Credit ? 0 : Math.Min(_paymentAmount, CartTotal),
+                CashReceived = _paymentMethod == PaymentMethod.Cash ? _paymentAmount : null,
                 PaymentMethod = _paymentMethod,
                 Lines = _cart.Select(c => new SaleLineRequest
                 {
