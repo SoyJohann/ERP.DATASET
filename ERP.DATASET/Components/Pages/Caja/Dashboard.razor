@@ -102,6 +102,34 @@
             </div>
         }
 
+        <!-- Turnos abiertos pendientes de cierre (propios o de otros cajeros) -->
+        @if (_openShifts.Any())
+        {
+            <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-3 shadow-sm">
+                <div class="flex items-start gap-2">
+                    <i class="bi bi-clock-history text-amber-600 text-base mt-0.5"></i>
+                    <div class="text-xs text-amber-900">
+                        <strong class="block">Alerta: hay turnos de caja sin cerrar.</strong>
+                        <span>El turno abierto de tu propia caja debe cerrarse antes de abrir una nueva. Los turnos de otros cajeros se muestran como aviso y cerrarlos es opcional; puedes abrir tu caja asignada si está libre.</span>
+                    </div>
+                </div>
+                <div class="space-y-2">
+                    @foreach (var turno in _openShifts)
+                    {
+                        <div class="flex items-center justify-between gap-3 bg-white/70 border border-amber-200 rounded-xl px-3 py-2">
+                            <div class="text-[11px] text-slate-700">
+                                <span class="font-bold">Turno #@turno.ShiftId</span> — @turno.TerminalName (@turno.StoreName)
+                                <span class="block text-slate-500">Abierto: @turno.OpenedAt.ToLocalTime().ToString("dd/MM/yyyy hh:mm tt")</span>
+                            </div>
+                            <button type="button" @onclick="() => ClosePendingShift(turno.ShiftId)" class="px-3 py-1.5 rounded-lg text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors whitespace-nowrap">
+                                <i class="bi bi-door-closed-fill"></i> Cerrar turno (opcional)
+                            </button>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+
         <!-- Formulario de Apertura -->
         <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 space-y-4">
             <div>
@@ -120,8 +148,8 @@
                         <option value="0">Seleccione su terminal de caja...</option>
                         @foreach (var term in _availableTerminals)
                         {
-                            <option value="@term.Id" disabled="@(term.HasActiveShift || (term.ActiveShiftOpenedAt.HasValue && term.ActiveShiftOpenedAt.Value.Date < DateTime.UtcNow.Date))">
-                                @term.StoreName — @term.Name (@term.Code) @(term.HasActiveShift ? (term.ActiveShiftOpenedAt.HasValue && term.ActiveShiftOpenedAt.Value.Date < DateTime.UtcNow.Date ? $"[Sin cerrar del día anterior - {term.ActiveCashierName}]" : $"[Ocupada por {term.ActiveCashierName}]") : "[Disponible]")
+                            <option value="@term.Id">
+                                @term.StoreName — @term.Name (@term.Code) @(term.HasActiveShift ? (term.ActiveShiftOpenedAt.HasValue && term.ActiveShiftOpenedAt.Value.Date < DateTime.UtcNow.Date ? $"[Turno sin cerrar del día anterior - {term.ActiveCashierName}]" : $"[Ocupada por {term.ActiveCashierName} - cierre el turno anterior]") : "[Disponible]")
                             </option>
                         }
                     </select>
@@ -156,7 +184,7 @@
                 </a>
                 <button type="button" 
                         @onclick="HandleOpenShift" 
-                        disabled="@(_isSubmitting || !_availableTerminals.Any(t => !t.HasActiveShift))"
+                        disabled="@(_isSubmitting || !_availableTerminals.Any())"
                         class="px-5 py-2.5 rounded-xl text-sm font-bold text-slate-950 bg-gradient-to-r from-emerald-400 via-emerald-500 to-teal-400 hover:from-emerald-300 hover:to-teal-300 shadow-md shadow-emerald-500/20 transition-all flex items-center gap-2 disabled:opacity-50">
                     @if (_isSubmitting)
                     {
@@ -175,7 +203,7 @@
 </div>
 
 <!-- Modal para Arqueo y Cierre de Caja -->
-@if (_showCloseModal && _activeShift != null)
+@if (_showCloseModal && _shiftToClose != null)
 {
     <div class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
         <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
@@ -186,13 +214,21 @@
                     </div>
                     <div>
                         <h3 class="text-sm font-bold text-slate-800">Cierre y Arqueo de Caja</h3>
-                        <span class="text-[10px] text-slate-400">Turno #@_activeShift.ShiftId</span>
+                        <span class="text-[10px] text-slate-400">Turno #@_shiftToClose.ShiftId</span>
                     </div>
                 </div>
                 <button @onclick="CloseCloseShiftModal" class="text-slate-400 hover:text-slate-600">
                     <i class="bi bi-x-lg text-sm"></i>
                 </button>
             </div>
+
+            @if (!string.IsNullOrEmpty(_closeModalInfo))
+            {
+                <div class="bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2 rounded-xl text-xs flex items-start gap-2">
+                    <i class="bi bi-clock-history mt-0.5"></i>
+                    <span>@_closeModalInfo</span>
+                </div>
+            }
 
             @if (!string.IsNullOrEmpty(_closeModalError))
             {
@@ -203,6 +239,25 @@
             }
 
             <div class="space-y-3 text-xs">
+                <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 grid grid-cols-2 gap-2">
+                    <div>
+                        <span class="block text-slate-400 text-[10px] font-semibold uppercase">Terminal</span>
+                        <span class="font-bold text-slate-700">@_shiftToClose.TerminalName</span>
+                    </div>
+                    <div>
+                        <span class="block text-slate-400 text-[10px] font-semibold uppercase">Sucursal</span>
+                        <span class="font-bold text-slate-700">@_shiftToClose.StoreName</span>
+                    </div>
+                    <div>
+                        <span class="block text-slate-400 text-[10px] font-semibold uppercase">Abierto</span>
+                        <span class="font-bold text-slate-700">@_shiftToClose.OpenedAt.ToLocalTime().ToString("dd/MM/yyyy hh:mm tt")</span>
+                    </div>
+                    <div>
+                        <span class="block text-slate-400 text-[10px] font-semibold uppercase">Base inicial</span>
+                        <span class="font-bold text-slate-700">@_shiftToClose.InitialCash.ToString("C0")</span>
+                    </div>
+                </div>
+
                 <div>
                     <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
                         Efectivo Real Contado en Gaveta ($)

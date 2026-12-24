@@ -50,6 +50,12 @@ namespace ERP.TRAN.CrossLayers.API.Inventario.ProductoBase.Requests
         [DisplayName("Filtro: Máxima fecha de versión")]
         public DateTime? MaxDate { get; set; }
 
+        /// <summary>
+        ///     Filtro por estado del producto (Active, Inactive, etc.).
+        /// </summary>
+        [DisplayName("Filtro: Estado del Producto")]
+        public string? StatusFilter { get; set; }
+
 
 
         /// <inheritdoc />

@@ -27,6 +27,10 @@ builder.Services.AddCascadingAuthenticationState();
 
 // 2. Tus servicios del ERP (Registrados como Transient)
 builder.Services.AddDataServices();
+
+// 2.0 IA: IChatClient contra un endpoint compatible con OpenAI (por defecto Ollama local).
+builder.Services.AddErpAi(builder.Configuration);
+
 builder.Services.AddMemoryCache();
 builder.Services.Configure<FactusOptions>(builder.Configuration.GetSection("Factus"));
 builder.Services.AddHttpClient<FactusTokenProvider>().AddStandardResilienceHandler();
@@ -147,6 +151,7 @@ app.MapMethods("/logout", new[] { "GET", "POST" }, (HttpContext httpContext) =>
 // Endpoints HTTP de ventas (POS) usados por las pruebas de carga con k6.
 app.MapVentasApi();
 app.MapFactusApi();
+app.MapIaApi();
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

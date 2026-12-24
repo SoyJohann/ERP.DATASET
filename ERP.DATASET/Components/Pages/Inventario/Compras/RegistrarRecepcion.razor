@@ -14,6 +14,10 @@
     <a href="/inventario/compras/@Id" class="text-sm text-slate-500 hover:text-blue-600"><i class="bi bi-arrow-left"></i> Volver a la orden</a>
     <h1 class="mt-3 text-2xl font-bold text-slate-800">Recepción física de mercancía</h1>
     <p class="mt-1 text-sm text-slate-500">Registra lo entregado por el proveedor y la bodega de recepción.</p>
+    <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 flex items-start gap-2">
+        <i class="bi bi-info-circle mt-0.5"></i>
+        <span>La recepción física no genera stock ni movimiento de entrada. El ingreso al inventario se registra al aprobar el control de calidad.</span>
+    </div>
     @if (!string.IsNullOrWhiteSpace(Error)) { <div class="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">@Error</div> }
     @if (Cargando) { <div class="mt-8 text-slate-500">Cargando orden...</div> }
     else if (Orden is null) { <div class="mt-8 text-red-600">La orden no existe.</div> }

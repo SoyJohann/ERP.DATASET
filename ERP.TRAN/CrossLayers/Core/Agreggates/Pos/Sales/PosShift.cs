@@ -60,6 +60,17 @@ public class PosShift : EntityWithtraceability
     public decimal CreditSales { get; set; }
 
     /// <summary>
+    /// Recaudos en efectivo de abonos a ventas a crédito recibidos durante el turno.
+    /// No forman parte de las ventas del turno.
+    /// </summary>
+    public decimal CashCollections { get; set; }
+
+    /// <summary>
+    /// Token de concurrencia optimista (xmin) para proteger el turno.
+    /// </summary>
+    public uint Version { get; set; }
+
+    /// <summary>
     /// Salidas menores de dinero en efectivo de la caja durante el turno (ej. gastos operativos, pagos rápidos).
     /// </summary>
     public decimal CashWithdrawals { get; set; }
@@ -104,7 +115,7 @@ public class PosShift : EntityWithtraceability
     /// Colección de ventas realizadas y amarradas a este turno específico de caja.
     /// </summary>
     public ICollection<Sale> Sales { get; set; } = new List<Sale>();
-    
+
     /// <summary>
     /// Colección de movimientos menores de efectivo registrados durante este turno.
     /// </summary>

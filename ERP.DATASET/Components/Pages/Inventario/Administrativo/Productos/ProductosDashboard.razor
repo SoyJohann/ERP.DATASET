@@ -10,28 +10,78 @@
     <div class="minimal-header">
         <div class="header-content">
             <h1 class="minimal-title">Productos & Existencias</h1>
-            <p class="minimal-subtitle">Consulta de catálogo y niveles de stock</p>
+            <p class="minimal-subtitle">Consulta de catálogo, precios y niveles de stock</p>
         </div>
-        <AuthorizeView Roles="@AppPermissions.Policies.InventoryManagement">
-            <Authorized>
-                <button @onclick="NuevoProducto" class="minimal-btn primary" type="button">
-                    <i class="bi bi-plus-lg"></i>
-                    Nuevo producto
-                </button>
-            </Authorized>
-        </AuthorizeView>
+        <div class="header-actions">
+            <a href="/ventas/nueva" class="minimal-btn outline" title="Ir al Punto de Venta">
+                <i class="bi bi-upc-scan"></i>
+                Vender en POS
+            </a>
+            <AuthorizeView Roles="@AppPermissions.Policies.InventoryManagement">
+                <Authorized>
+                    <button @onclick="NuevoProducto" class="minimal-btn primary" type="button">
+                        <i class="bi bi-plus-lg"></i>
+                        Nuevo producto
+                    </button>
+                </Authorized>
+            </AuthorizeView>
+        </div>
     </div>
-    <div class="row g-2 align-items-center mb-3">
 
+    <!-- Guía de búsqueda para todos los roles -->
+    <div class="search-guide">
+        <div class="search-guide-title">
+            <i class="bi bi-lightbulb-fill"></i>
+            ¿Cómo buscar un producto?
+        </div>
+        <div class="search-guide-grid">
+            <div class="search-guide-item">
+                <span class="guide-badge serial">Serial / IMEI</span>
+                <span>Escribe el serial completo (ej. <code>356789012345678</code>) para localizar productos serializados.</span>
+            </div>
+            <div class="search-guide-item">
+                <span class="guide-badge code">SKU / Código</span>
+                <span>Escribe el código base o el SKU de la variante (ej. <code>PROD-001</code> o <code>PROD-001-ROJO-M</code>).</span>
+            </div>
+            <div class="search-guide-item">
+                <span class="guide-badge name">Nombre / Marca</span>
+                <span>Escribe parte del nombre, descripción, marca, categoría o atributo de la variante.</span>
+            </div>
+        </div>
+        <div class="search-guide-note">
+            <i class="bi bi-info-circle"></i>
+            En el POS puedes escanear el código de barras, escanear el serial o buscar por nombre o SKU.
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_errorMessage))
+    {
+        <div class="inv-alert danger">
+            <i class="bi bi-exclamation-triangle-fill"></i>
+            <span>@_errorMessage</span>
+            <button type="button" class="inv-alert-close" @onclick="() => _errorMessage = null">&times;</button>
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(_successMessage))
+    {
+        <div class="inv-alert success">
+            <i class="bi bi-check-circle-fill"></i>
+            <span>@_successMessage</span>
+            <button type="button" class="inv-alert-close" @onclick="() => _successMessage = null">&times;</button>
+        </div>
+    }
+
+    <div class="row g-2 align-items-center mb-3">
         <!-- Buscar -->
-        <div class="col-12 col-md">
+        <div class="col-12 col-lg">
             <div class="position-relative">
                 <span class="position-absolute top-50 start-0 translate-middle-y ms-3 text-muted">
-                    🔍
+                    <i class="bi bi-search"></i>
                 </span>
                 <input type="text"
                        class="form-control ps-5 minimal-input"
-                       placeholder="Buscar productos..."
+                       placeholder="Buscar por nombre, SKU, código de barras, serial o marca..."
+                       aria-label="Buscar productos"
                        value="@_searchText"
                        @oninput="OnSearchInput" />
             </div>
@@ -40,6 +90,7 @@
         <!-- Categoría -->
         <div class="col-12 col-md-auto">
             <select class="form-select minimal-select"
+                    aria-label="Filtrar por categoría"
                     value="@_selectedCategory"
                     @onchange="OnCategoryChanged">
                 <option value="">Todas las categorías</option>
@@ -53,27 +104,40 @@
             </select>
         </div>
 
-        <!-- Estado -->
+        <!-- Stock -->
         <div class="col-12 col-md-auto">
             <select class="form-select minimal-select"
+                    aria-label="Filtrar por nivel de stock"
                     value="@_stockFilter"
                     @onchange="OnStockFilterChanged">
-                <option value="">Estado</option>
-                <option value="low">Stock Bajo</option>
-                <option value="normal">Normal</option>
+                <option value="">Stock: Todos</option>
+                <option value="low">Stock bajo</option>
+                <option value="normal">Stock normal</option>
+            </select>
+        </div>
+
+        <!-- Estado del producto -->
+        <div class="col-12 col-md-auto">
+            <select class="form-select minimal-select"
+                    aria-label="Filtrar por estado del producto"
+                    value="@_productStatusFilter"
+                    @onchange="OnProductStatusFilterChanged">
+                <option value="">Estado: Todos</option>
+                <option value="1">Activo para venta</option>
+                <option value="0">Inactivo</option>
+                <option value="2">Descontinuado</option>
+                <option value="3">En desarrollo</option>
+                <option value="4">Bloqueado</option>
             </select>
         </div>
 
         <!-- Limpiar -->
         <div class="col-12 col-md-auto">
-            <button class="btn btn-outline-secondary w-100 minimal-btn"
-                    @onclick="ClearFilters">
-                ↺ Limpiar
+            <button class="btn btn-outline-secondary w-100 minimal-btn" type="button" @onclick="ClearFilters">
+                <i class="bi bi-arrow-counterclockwise"></i> Limpiar
             </button>
         </div>
-
     </div>
-
 
     @if (_isLoading)
     {
@@ -81,122 +145,396 @@
     }
     else if (!_productos.Any())
     {
-        <div class="inv-card inv-empty">No hay productos. Use «Nuevo producto» para registrar el primero.</div>
+        <div class="inv-card inv-empty">
+            @if (!string.IsNullOrWhiteSpace(_searchText) || !string.IsNullOrWhiteSpace(_selectedCategory) ||
+                 !string.IsNullOrWhiteSpace(_stockFilter) || !string.IsNullOrWhiteSpace(_productStatusFilter))
+            {
+                <p class="mb-2">No hay productos que coincidan con los filtros seleccionados.</p>
+                <p class="text-muted small mb-3">Prueba con el nombre, SKU, código de barras, serial o limpia los filtros.</p>
+                <button type="button" class="btn btn-outline-primary btn-sm" @onclick="ClearFilters">Limpiar filtros</button>
+            }
+            else
+            {
+                <p class="mb-2">Aún no hay productos registrados.</p>
+                <AuthorizeView Roles="@AppPermissions.Policies.InventoryManagement">
+                    <Authorized>
+                        <button type="button" class="minimal-btn primary mt-2" @onclick="NuevoProducto">
+                            <i class="bi bi-plus-lg"></i> Registrar el primer producto
+                        </button>
+                    </Authorized>
+                </AuthorizeView>
+            }
+        </div>
     }
     else
     {
-    <div class="minimal-table-container">
-        <table class="minimal-table">
-            <thead>
-                <tr>
-                    <th class="text-left">SKU</th>
-                    <th class="text-left">Producto</th>
-                    <th class="text-center">Categoría</th>
-                    <th class="text-right">Precio</th>
-                    <th class="text-center">Stock</th>
-                    <th class="text-center">Estado</th>
-                    <th class="text-right">Acciones</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var product in _productos)
-                {
-                    var totalStock = product.ProductoVariantes.Sum(v => v.Stock);
-                    var totalMinStock = product.ProductoVariantes.Sum(v => v.StockMinimo);
-                    var isLowStock = totalStock < totalMinStock;
+        <div class="minimal-table-container">
+            <table class="minimal-table">
+                <thead>
+                    <tr>
+                        <th class="text-left">Código / SKU</th>
+                        <th class="text-left">Producto</th>
+                        <th class="text-center">Categoría</th>
+                        <th class="text-right">Precio venta</th>
+                        <th class="text-center">Stock</th>
+                        <th class="text-center">Estado producto</th>
+                        <th class="text-right">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var product in _productos)
+                    {
+                        var totalStock = product.ProductoVariantes.Sum(v => v.Stock);
+                        var totalMinStock = product.ProductoVariantes.Sum(v => v.StockMinimo);
+                        var isLowStock = totalStock < totalMinStock;
+                        var preciosVariante = product.ProductoVariantes
+                            .Where(v => v.PrecioVenta.HasValue && v.PrecioVenta.Value > 0)
+                            .Select(v => v.PrecioVenta!.Value)
+                            .Distinct()
+                            .ToList();
+                        var tienePrecioVariantePropio = preciosVariante.Any(p => p != product.PrecioVenta);
 
-                    <tr class="@(isLowStock ? "low-stock-row" : "")">
-                        <td class="sku-cell">
-                            <span class="sku-code">@product.Codigo</span>
-                        </td>
-
-                        <td class="product-cell">
-                            <div class="product-info">
-                                <div class="product-name">@product.Nombre</div>
-                                <div class="product-id">ID: @product.Id</div>
-                            </div>
-                        </td>
-
-                        <td class="category-cell">
-                            @if (product.Categorias != null && product.Categorias.Any())
-                            {
-                                @foreach (var cat in product.Categorias)
+                        <tr class="@(isLowStock ? "low-stock-row" : "")">
+                            <td class="sku-cell">
+                                <span class="sku-code">@product.Codigo</span>
+                                @if (product.ProductoVariantes.Any())
                                 {
-                                    <span class="category-tag">@cat.Name</span>
+                                    <div class="variant-code-list">
+                                        @foreach (var variante in product.ProductoVariantes.Take(3))
+                                        {
+                                            <span class="variant-code-chip" title="SKU de variante">@variante.CodigoVariante</span>
+                                        }
+                                        @if (product.ProductoVariantes.Count > 3)
+                                        {
+                                            <span class="variant-code-more">+@(product.ProductoVariantes.Count - 3)</span>
+                                        }
+                                    </div>
                                 }
+                                else
+                                {
+                                    <div class="variant-code-more">Sin variantes</div>
+                                }
+                            </td>
+
+                            <td class="product-cell">
+                                <div class="product-info">
+                                    <div class="product-name">
+                                        @product.Nombre
+                                        @if (product.RequiereSerial)
+                                        {
+                                            <span class="inline-badge serial"><i class="bi bi-qr-code"></i> Serial</span>
+                                        }
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(product.Descripcion))
+                                    {
+                                        <div class="product-desc">@product.Descripcion</div>
+                                    }
+                                    <div class="product-id">
+                                        ID: @product.Id
+                                        @if (!string.IsNullOrWhiteSpace(product.MarcaNombre))
+                                        {
+                                            <span> · @product.MarcaNombre</span>
+                                        }
+                                    </div>
+                                </div>
+                            </td>
+
+                            <td class="category-cell">
+                                @if (product.Categorias != null && product.Categorias.Any())
+                                {
+                                    @foreach (var cat in product.Categorias)
+                                    {
+                                        <span class="category-tag">@cat.Name</span>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="text-muted">Sin categoría</span>
+                                }
+                            </td>
+
+                            <td class="price-cell">
+                                <div class="price-value">@product.PrecioVenta.ToString("C2")</div>
+                                @if (tienePrecioVariantePropio)
+                                {
+                                    <div class="price-note">Variantes con precio propio</div>
+                                }
+                            </td>
+
+                            <td class="stock-cell">
+                                <div class="stock-info">
+                                    <div class="stock-amount">@totalStock</div>
+                                    <div class="stock-indicator @(isLowStock ? "low" : "normal")"></div>
+                                    <div class="stock-min">Min: @totalMinStock</div>
+                                </div>
+                                @if (isLowStock)
+                                {
+                                    <div class="mt-1"><span class="status-badge warning">Stock bajo</span></div>
+                                }
+                            </td>
+
+                            <td class="status-cell">
+                                <span class="status-badge @GetEstadoCss(product.Estado)">
+                                    @GetEstadoLabel(product.Estado)
+                                </span>
+                            </td>
+
+                            <td class="actions-cell">
+                                <div class="actions-menu">
+                                    <button class="icon-btn"
+                                            @onclick="() => Ver(product)"
+                                            title="Ver detalle del producto"
+                                            aria-label="Ver detalle"
+                                            type="button">
+                                        <i class="bi bi-eye"></i>
+                                    </button>
+
+                                    <AuthorizeView Roles="@AppPermissions.Policies.InventoryManagement" Context="accionesProducto">
+                                        <Authorized>
+                                            <button class="icon-btn"
+                                                    @onclick="() => Editar(product)"
+                                                    title="Editar producto y precio de venta"
+                                                    aria-label="Editar producto"
+                                                    type="button">
+                                                <i class="bi bi-pencil"></i>
+                                            </button>
+                                            <button class="icon-btn danger"
+                                                    @onclick="() => ConfirmarEliminar(product)"
+                                                    title="Eliminar producto"
+                                                    aria-label="Eliminar producto"
+                                                    type="button">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </Authorized>
+                                    </AuthorizeView>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Paginación Minimalista -->
+        <div class="pagination-section">
+            <div class="pagination-info">
+                Mostrando <strong>@_productos.Count</strong> de <strong>@_totalItems</strong> productos
+            </div>
+            <div class="pagination-controls">
+                <button class="pagination-btn @(_currentPage == 1 ? "disabled" : "")"
+                        @onclick="() => ChangePage(_currentPage - 1)"
+                        disabled="@(_currentPage == 1)">
+                    ←
+                </button>
+
+                @for (int i = 1; i <= TotalPages; i++)
+                {
+                    <button class="pagination-btn @(_currentPage == i ? "active" : "")"
+                            @onclick="() => ChangePage(i)">
+                        @i
+                    </button>
+                }
+
+                <button class="pagination-btn @(_currentPage == TotalPages ? "disabled" : "")"
+                        @onclick="() => ChangePage(_currentPage + 1)"
+                        disabled="@(_currentPage == TotalPages)">
+                    →
+                </button>
+            </div>
+        </div>
+    }
+</div>
+
+<!-- MODAL DETALLE DE PRODUCTO -->
+@if (_showDetailModal && _detailProduct != null)
+{
+    <div class="inv-modal-backdrop" @onclick="CerrarDetalle">
+        <div class="inv-modal" role="dialog" aria-modal="true" aria-label="Detalle del producto" @onclick:stopPropagation="true">
+            <div class="inv-modal-header">
+                <div>
+                    <h3 class="inv-modal-title">
+                        @_detailProduct.Nombre
+                        @if (_detailProduct.RequiereSerial)
+                        {
+                            <span class="inline-badge serial"><i class="bi bi-qr-code"></i> Requiere serial</span>
+                        }
+                    </h3>
+                    <p class="inv-modal-subtitle">
+                        Código base: <code>@_detailProduct.Codigo</code>
+                        <span class="mx-1">·</span>
+                        Estado: <span class="status-badge @GetEstadoCss(_detailProduct.Estado)">@GetEstadoLabel(_detailProduct.Estado)</span>
+                    </p>
+                </div>
+                <button type="button" class="inv-modal-close" @onclick="CerrarDetalle" aria-label="Cerrar">&times;</button>
+            </div>
+
+            <div class="inv-modal-body">
+                <div class="detail-grid">
+                    <div class="detail-item">
+                        <span class="detail-label">Precio de venta</span>
+                        <span class="detail-value price">@_detailProduct.PrecioVenta.ToString("C2")</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">Costo unitario</span>
+                        <span class="detail-value">@_detailProduct.CostoUnitario.ToString("C2")</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">IVA</span>
+                        <span class="detail-value">@(_detailProduct.ExentoIVA ? "Exento" : $"{(_detailProduct.PorcentajeIVA * 100):0.##}%")</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">Unidad de medida</span>
+                        <span class="detail-value">@_detailProduct.UnidadMedida</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">Categorías</span>
+                        <span class="detail-value">
+                            @if (_detailProduct.Categorias.Any())
+                            {
+                                @string.Join(", ", _detailProduct.Categorias.Select(c => c.Name))
                             }
                             else
                             {
                                 <span class="text-muted">Sin categoría</span>
                             }
-                        </td>
+                        </span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">Marca</span>
+                        <span class="detail-value">@(_detailProduct.MarcaNombre ?? "Sin marca")</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">Stock total</span>
+                        <span class="detail-value">@_detailProduct.Variantes.Sum(v => v.Stock) unidades</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">Requiere serial / IMEI</span>
+                        <span class="detail-value">@(_detailProduct.RequiereSerial ? "Sí, obligatorio en POS" : "No")</span>
+                    </div>
+                </div>
 
-                        <td class="price-cell">
-                            <span class="price-value">
-                                @product.PrecioVenta.ToString("C2")
-                            </span>
-                        </td>
-
-                        <td class="stock-cell">
-                            <div class="stock-info">
-                                <div class="stock-amount">@totalStock</div>
-                                <div class="stock-indicator @(isLowStock ? "low" : "normal")"></div>
-                                <div class="stock-min">Min: @totalMinStock</div>
-                            </div>
-                        </td>
-
-                        <td class="status-cell">
-                            <span class="status-badge @(isLowStock ? "warning" : "success")">
-                                @(isLowStock ? "Bajo Stock" : "Normal")
-                            </span>
-                        </td>
-
-                        <td class="actions-cell">
-                            <div class="actions-menu">
-                                <button class="icon-btn" @onclick="() => Ver(product)" title="Ver" type="button">
-                                    <i class="bi bi-eye"></i>
-                                </button>
-                                <button class="icon-btn" @onclick="() => Editar(product)" title="Editar" type="button">
-                                    <i class="bi bi-pencil"></i>
-                                </button>
-                                <button class="icon-btn danger" @onclick="() => Eliminar(product)" title="Eliminar" type="button">
-                                    <i class="bi bi-trash"></i>
-                                </button>
-                            </div>
-                        </td>
-                    </tr>
+                @if (!string.IsNullOrWhiteSpace(_detailProduct.Descripcion))
+                {
+                    <div class="detail-section">
+                        <span class="detail-label">Descripción</span>
+                        <p class="mb-0 mt-1">@_detailProduct.Descripcion</p>
+                    </div>
                 }
-            </tbody>
-        </table>
-    </div>
 
-    <!-- Paginación Minimalista -->
-    <div class="pagination-section">
-        <div class="pagination-info">
-            Mostrando <strong>@_productos.Count</strong> productos
+                @if (!string.IsNullOrWhiteSpace(_detailProduct.Notas) || !string.IsNullOrWhiteSpace(_detailProduct.Tags))
+                {
+                    <div class="detail-section">
+                        @if (!string.IsNullOrWhiteSpace(_detailProduct.Tags))
+                        {
+                            <div><span class="detail-label">Tags:</span> @_detailProduct.Tags</div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_detailProduct.Notas))
+                        {
+                            <div class="mt-1"><span class="detail-label">Notas:</span> @_detailProduct.Notas</div>
+                        }
+                    </div>
+                }
+
+                <div class="detail-section">
+                    <div class="detail-section-title">Variantes / SKUs (lo que se escanea en el POS)</div>
+                    @if (_detailProduct.Variantes.Any())
+                    {
+                        <div class="table-responsive">
+                            <table class="inv-detail-table">
+                                <thead>
+                                    <tr>
+                                        <th>SKU</th>
+                                        <th>Código de barras</th>
+                                        <th>Atributos</th>
+                                        <th class="text-right">Precio venta</th>
+                                        <th class="text-center">Stock</th>
+                                        <th class="text-center">Estado</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var variante in _detailProduct.Variantes)
+                                    {
+                                        var precioVariante = variante.PrecioVenta ?? _detailProduct.PrecioVenta;
+                                        <tr>
+                                            <td><code>@variante.SKU</code></td>
+                                            <td>@(string.IsNullOrWhiteSpace(variante.CodigoBarras) ? "—" : variante.CodigoBarras)</td>
+                                            <td>@(string.IsNullOrWhiteSpace(variante.Atributos) ? "—" : variante.Atributos)</td>
+                                            <td class="text-right">
+                                                <strong>@precioVariante.ToString("C2")</strong>
+                                                @if (!variante.PrecioVenta.HasValue)
+                                                {
+                                                    <span class="price-note d-block">Hereda precio base</span>
+                                                }
+                                            </td>
+                                            <td class="text-center">@variante.Stock</td>
+                                            <td class="text-center">
+                                                <span class="status-badge @(variante.Activo ? "success" : "inactive")">
+                                                    @(variante.Activo ? "Activo" : "Inactivo")
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <p class="detail-hint mb-0 mt-2">
+                            En el POS puedes vender esta variante escaneando su código de barras o escribiendo su SKU<strong>@(_detailProduct.RequiereSerial ? " y el serial/IMEI de cada unidad" : "")</strong>.
+                        </p>
+                    }
+                    else
+                    {
+                        <div class="detail-hint mt-1">
+                            Este producto no tiene variantes registradas. El POS necesita al menos una variante activa para poder venderlo.
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="inv-modal-footer">
+                <button type="button" class="minimal-btn outline" @onclick="CerrarDetalle">Cerrar</button>
+                <AuthorizeView Roles="@AppPermissions.Policies.InventoryManagement">
+                    <Authorized>
+                        <button type="button" class="minimal-btn primary" @onclick="() => EditarDesdeDetalle(_detailProduct)">
+                            <i class="bi bi-pencil"></i> Editar producto
+                        </button>
+                    </Authorized>
+                </AuthorizeView>
+            </div>
         </div>
-        <div class="pagination-controls">
-            <button class="pagination-btn @(_currentPage == 1 ? "disabled" : "")"
-                    @onclick="() => ChangePage(_currentPage - 1)"
-                    disabled="@(_currentPage == 1)">
-                ←
-            </button>
+    </div>
+}
 
-            @for (int i = 1; i <= TotalPages; i++)
-            {
-                <button class="pagination-btn @(_currentPage == i ? "active" : "")"
-                        @onclick="() => ChangePage(i)">
-                    @i
+<!-- MODAL CONFIRMAR ELIMINACIÓN -->
+@if (_productToDelete != null)
+{
+    <div class="inv-modal-backdrop" @onclick="CerrarConfirmacion">
+        <div class="inv-modal inv-modal-small" role="dialog" aria-modal="true" aria-label="Confirmar eliminación" @onclick:stopPropagation="true">
+            <div class="inv-modal-header">
+                <h3 class="inv-modal-title">Eliminar producto</h3>
+                <button type="button" class="inv-modal-close" @onclick="CerrarConfirmacion" aria-label="Cerrar">&times;</button>
+            </div>
+            <div class="inv-modal-body">
+                <p class="mb-2">
+                    ¿Seguro que deseas eliminar <strong>@_productToDelete.Nombre</strong> (<code>@_productToDelete.Codigo</code>)?
+                </p>
+                <p class="detail-hint mb-0">
+                    Esta acción no se puede deshacer. Si el producto tiene ventas, movimientos o unidades asociadas,
+                    el sistema no permitirá eliminarlo; en ese caso puedes editarlo y cambiar su estado a <strong>Inactivo</strong> o <strong>Descontinuado</strong>.
+                </p>
+            </div>
+            <div class="inv-modal-footer">
+                <button type="button" class="minimal-btn outline" @onclick="CerrarConfirmacion" disabled="@_deleting">Cancelar</button>
+                <button type="button" class="minimal-btn danger" @onclick="EliminarConfirmado" disabled="@_deleting">
+                    @if (_deleting)
+                    {
+                        <span>Eliminando...</span>
+                    }
+                    else
+                    {
+                        <span><i class="bi bi-trash"></i> Eliminar producto</span>
+                    }
                 </button>
-            }
-
-            <button class="pagination-btn @(_currentPage == TotalPages ? "disabled" : "")"
-                    @onclick="() => ChangePage(_currentPage + 1)"
-                    disabled="@(_currentPage == TotalPages)">
-                →
-            </button>
+            </div>
         </div>
     </div>
-    }
-</div>
-
+}

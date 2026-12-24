@@ -16,28 +16,34 @@ namespace ERP.DATA.Services.CajaService;
 ///   por caja sean correctos.
 /// - Los totales del turno se actualizan con SQL atómico para que dos cajeros vendiendo
 ///   al mismo tiempo no se pisen los acumulados.
-/// - Al cerrar el turno se recalculan los totales desde las ventas y devoluciones
-///   (fuente de verdad), no solo desde los acumulados.
+/// - Al cerrar el turno se recalculan los totales desde las ventas, pagos iniciales y
+///   recaudos del turno (fuente de verdad), no solo desde los acumulados.
 /// </summary>
 public static class PosShiftTotals
 {
     /// <summary>
     /// Reparte una venta en los acumulados del turno según el método de pago.
-    /// Para crédito se acumula el total de la venta (lo que queda por cobrar),
-    /// no el abono inicial.
+    /// Lo que no se pagó en el pago inicial cuenta como <c>CreditSales</c>.
     /// </summary>
     public static (decimal Cash, decimal Card, decimal Transfer, decimal Credit) SplitSale(
         PaymentMethod method,
         decimal paymentAmount,
         decimal saleTotal)
     {
+        var total = Math.Max(0m, saleTotal);
+        var applied = Math.Min(Math.Max(0m, paymentAmount), total);
+
+        if (method == PaymentMethod.Credit)
+            return (0m, 0m, 0m, total);
+
+        var credit = Math.Max(0m, total - applied);
+
         return method switch
         {
-            PaymentMethod.Cash => (paymentAmount, 0m, 0m, 0m),
-            PaymentMethod.DebitCard or PaymentMethod.CreditCard => (0m, paymentAmount, 0m, 0m),
-            PaymentMethod.BankTransfer or PaymentMethod.Nequi => (0m, 0m, paymentAmount, 0m),
-            PaymentMethod.Credit => (0m, 0m, 0m, saleTotal),
-            _ => (0m, 0m, 0m, 0m)
+            PaymentMethod.Cash => (applied, 0m, 0m, credit),
+            PaymentMethod.DebitCard or PaymentMethod.CreditCard => (0m, applied, 0m, credit),
+            PaymentMethod.BankTransfer or PaymentMethod.Nequi => (0m, 0m, applied, credit),
+            _ => (0m, 0m, 0m, total)
         };
     }
 
@@ -71,6 +77,28 @@ public static class PosShiftTotals
         if (rows == 0)
             throw new InvalidOperationException(
                 "El turno de caja ya no está abierto. No se puede registrar la venta; abra una caja nueva e intente de nuevo.");
+    }
+
+    /// <summary>
+    /// Suma un recaudo en efectivo (abono a venta a crédito) al turno actual.
+    /// Es un UPDATE atómico y falla si el turno ya no está abierto.
+    /// </summary>
+    public static async Task AddCollectionAsync(
+        MainDataContext context,
+        int shiftId,
+        decimal amount,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = await context.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE "PosShifts"
+            SET "CashCollections" = "CashCollections" + {amount},
+                "TotalExpectedCash" = "InitialCash" + "CashSales" + ("CashCollections" + {amount}) + "CashAdditions" - "CashWithdrawals"
+            WHERE "Id" = {shiftId} AND "Status" = {(int)PosShiftStatus.Open}
+            """, cancellationToken);
+
+        if (rows == 0)
+            throw new InvalidOperationException(
+                "El turno de caja ya no está abierto. No se pudo registrar el abono en efectivo.");
     }
 
     /// <summary>
@@ -116,8 +144,9 @@ public static class PosShiftTotals
     }
 
     /// <summary>
-    /// Recalcula los acumulados del turno desde las ventas completadas y las
-    /// devoluciones/anulaciones procesadas durante la ventana del turno.
+    /// Recalcula los acumulados del turno desde las ventas completadas (usando solo
+    /// sus pagos iniciales), los recaudos en efectivo con <c>PosShiftId</c> de este
+    /// turno y las devoluciones/anulaciones procesadas durante la ventana del turno.
     ///
     /// Se usa al cerrar la caja para que el arqueo no dependa de incrementos
     /// acumulados que se hayan podido perder.
@@ -147,6 +176,15 @@ public static class PosShiftTotals
             transfer += saleTransfer;
             credit += saleCredit;
         }
+
+        // Recaudos de abonos en efectivo recibidos en este turno. No forman parte
+        // de las ventas, pero sí del efectivo esperado en el cajón.
+        var cashCollections = await context.SalePayments
+            .AsNoTracking()
+            .Where(p => p.PosShiftId == shift.Id
+                        && !p.IsInitial
+                        && p.Method == PaymentMethod.Cash)
+            .SumAsync(p => (decimal?)p.Amount, cancellationToken) ?? 0m;
 
         // Incluir devoluciones procesadas entre el cierre del turno anterior de la
         // misma terminal y la apertura de este turno, para que un reembolso hecho
@@ -218,40 +256,79 @@ public static class PosShiftTotals
         shift.CardSales = card;
         shift.TransferSales = transfer;
         shift.CreditSales = credit;
-        shift.TotalExpectedCash = shift.InitialCash + shift.CashSales + shift.CashAdditions - shift.CashWithdrawals;
+        shift.CashCollections = cashCollections;
+        shift.TotalExpectedCash = shift.InitialCash
+            + shift.CashSales
+            + shift.CashCollections
+            + shift.CashAdditions
+            - shift.CashWithdrawals;
     }
 
     private static (decimal Cash, decimal Card, decimal Transfer, decimal Credit) SplitSale(Sale sale)
     {
-        // El POS actual crea un único pago por venta. Si en el futuro hay pagos
-        // mixtos, se toma el de mayor valor como referencia.
-        var payment = sale.Payments
-            .OrderByDescending(p => p.Amount)
-            .FirstOrDefault();
+        decimal cash = 0m;
+        decimal card = 0m;
+        decimal transfer = 0m;
 
-        if (payment is null)
-            return (0m, 0m, 0m, 0m);
+        foreach (var payment in sale.Payments.Where(p => p.IsInitial))
+        {
+            switch (payment.Method)
+            {
+                case PaymentMethod.Cash:
+                    cash += payment.Amount;
+                    break;
+                case PaymentMethod.DebitCard or PaymentMethod.CreditCard:
+                    card += payment.Amount;
+                    break;
+                case PaymentMethod.BankTransfer or PaymentMethod.Nequi:
+                    transfer += payment.Amount;
+                    break;
+            }
+        }
 
-        return SplitSale(payment.Method, payment.Amount, sale.Total);
+        var credit = Math.Max(0m, sale.Total - (cash + card + transfer));
+        return (cash, card, transfer, credit);
     }
 
     private static (decimal Cash, decimal Card, decimal Transfer, decimal Credit) SplitRefund(Sale sale, decimal refundAmount)
     {
-        var payment = sale.Payments
-            .OrderByDescending(p => p.Amount)
-            .FirstOrDefault();
-
-        if (payment is null)
+        if (refundAmount <= 0m || sale.Total <= 0m)
             return (0m, 0m, 0m, 0m);
 
-        return payment.Method switch
+        var (cash, card, transfer, credit) = SplitSale(sale);
+        var capped = Math.Min(refundAmount, sale.Total);
+        var buckets = new[] { cash, card, transfer, credit };
+        var refund = new decimal[4];
+
+        decimal allocated = 0m;
+        for (var i = 0; i < 3; i++)
         {
-            PaymentMethod.Cash => (refundAmount, 0m, 0m, 0m),
-            PaymentMethod.DebitCard or PaymentMethod.CreditCard => (0m, refundAmount, 0m, 0m),
-            PaymentMethod.BankTransfer or PaymentMethod.Nequi => (0m, 0m, refundAmount, 0m),
-            PaymentMethod.Credit => (0m, 0m, 0m, refundAmount),
-            _ => (0m, 0m, 0m, 0m)
-        };
+            if (capped >= sale.Total)
+            {
+                refund[i] = buckets[i];
+            }
+            else if (buckets[i] > 0m)
+            {
+                refund[i] = Math.Min(buckets[i],
+                    Math.Round(capped * buckets[i] / sale.Total, 2, MidpointRounding.AwayFromZero));
+            }
+            allocated += refund[i];
+        }
+
+        refund[3] = Math.Clamp(capped - allocated, 0m, credit);
+        allocated += refund[3];
+
+        // El redondeo puede dejar algunos centavos sin asignar o sobrantes;
+        // se ajustan en el componente de mayor valor de la venta.
+        var residual = capped - allocated;
+        if (residual != 0m)
+        {
+            var idx = Array.IndexOf(buckets, buckets.Max());
+            if (idx >= 0)
+                refund[idx] = Math.Clamp(refund[idx] + residual, 0m, buckets[idx]);
+        }
+
+        return (refund[0], refund[1], refund[2], refund[3]);
     }
 
     private static async Task<int> ApplyDeltaAsync(
@@ -271,7 +348,7 @@ public static class PosShiftTotals
                 "CardSales" = "CardSales" + {card},
                 "TransferSales" = "TransferSales" + {transfer},
                 "CreditSales" = "CreditSales" + {credit},
-                "TotalExpectedCash" = "InitialCash" + ("CashSales" + {cash}) + "CashAdditions" - "CashWithdrawals"
+                "TotalExpectedCash" = "InitialCash" + ("CashSales" + {cash}) + "CashCollections" + "CashAdditions" - "CashWithdrawals"
             WHERE "Id" = {shiftId} AND "Status" = {(int)PosShiftStatus.Open}
             """, cancellationToken);
     }

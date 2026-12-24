@@ -50,6 +50,10 @@ public partial class UnidadesDashboard
     private int? _bodegaFiltro;
     private int? _tiendaFiltro;
 
+    private bool _showDetailModal;
+    private bool _loadingDetail;
+    private UnidadProductoDetalleCompletoDto? _detail;
+
     protected override async Task OnInitializedAsync()
     {
         try
@@ -228,5 +232,55 @@ public partial class UnidadesDashboard
             await Buscar();
     }
 
+    private async Task Ver(UnidadProductoDetailDto unidad)
+    {
+        _error = null;
+        _detail = null;
+        _loadingDetail = true;
+        _showDetailModal = true;
+
+        try
+        {
+            _detail = await UnidadProductoManager.GetDetalleCompletoAsync(unidad.Id, CancellationToken.None);
+
+            if (_detail == null)
+            {
+                _showDetailModal = false;
+                _error = $"No se encontró la unidad con id {unidad.Id}.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _showDetailModal = false;
+            _error = $"No se pudo cargar el detalle de la unidad: {ex.Message}";
+        }
+        finally
+        {
+            _loadingDetail = false;
+        }
+    }
+
+    private void CerrarDetalle()
+    {
+        _showDetailModal = false;
+        _detail = null;
+    }
+
+    private static string Mostrar(string? valor) =>
+        string.IsNullOrWhiteSpace(valor) ? "—" : valor;
+
     private static string FormatStatus(UnidadProductoStatus status) => status.GetDisplayName();
+
+    private static string GetStatusBadgeClasses(UnidadProductoStatus status) => status switch
+    {
+        UnidadProductoStatus.Available or UnidadProductoStatus.Recovered =>
+            "bg-emerald-50 text-emerald-700 border-emerald-200",
+        UnidadProductoStatus.Sold or UnidadProductoStatus.Transferred =>
+            "bg-blue-50 text-blue-700 border-blue-200",
+        UnidadProductoStatus.Damaged or UnidadProductoStatus.Lost =>
+            "bg-rose-50 text-rose-700 border-rose-200",
+        UnidadProductoStatus.Blocked or UnidadProductoStatus.InAuditLock or UnidadProductoStatus.Separated =>
+            "bg-amber-50 text-amber-700 border-amber-200",
+        _ => "bg-slate-50 text-slate-600 border-slate-200"
+    };
 }

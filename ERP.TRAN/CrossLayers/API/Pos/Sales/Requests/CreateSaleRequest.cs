@@ -44,6 +44,8 @@ public sealed class CreateSaleRequest : BaseCreateRequest
         // los cálculos de saldo/estado de pago desde la creación de la venta.
         if (PaymentAmount < 0)
             list.Add("El monto de pago no puede ser negativo.");
+        if (PaymentMethod == PaymentMethod.Credit && PaymentAmount > 0)
+            list.Add("Una venta a crédito no registra pago inicial; use el método de pago real.");
         // NUEVO (#16): el efectivo recibido no puede ser negativo ni menor al pago en efectivo.
         if (CashReceived.HasValue)
         {

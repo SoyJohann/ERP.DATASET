@@ -18,6 +18,7 @@ public partial class SaleService
             return Result<BarcodeLookupResultDto?>.Success(null);
 
         var cleanCode = code.Trim();
+        var cleanCodeLower = cleanCode.ToLower();
 
         // 1. Buscar coincidencia exacta por Serial/Unidad Física disponible (UnidadProducto)
         var unidadFisica = await context.UnidadesProductos
@@ -26,7 +27,7 @@ public partial class SaleService
             .ThenInclude(v => v.ProductoBase)
             .ThenInclude(b => b.Categorias).ThenInclude(productoBaseCategory => productoBaseCategory.Category)
             .FirstOrDefaultAsync(u => u.BodegaId == warehouseId &&
-                                      u.SerialNumber == cleanCode, cancellationToken);
+                                      u.SerialNumber.ToLower() == cleanCodeLower, cancellationToken);
 
         if (unidadFisica != null && unidadFisica.Status == UnidadProductoStatus.InAuditLock)
         {
@@ -65,7 +66,9 @@ public partial class SaleService
                         productoBase.ImagenUrl,
                         productoBase.UnidadMedida ?? "UND",
                         productoBase.Categorias?.Select(s => new CategoriaDetailDto(s.Category.Id, s.Category.Name,
-                            s.Category.Description, s.Category.CreatedAt, s.Category.UpdatedAt)).ToList()
+                            s.Category.Description, s.Category.CreatedAt, s.Category.UpdatedAt)).ToList(),
+                        productoBase.RequiereSerial,
+                        variante.Atributos
                     );
                 }
 
@@ -75,7 +78,8 @@ public partial class SaleService
                     .Include(v => v.ProductoBase)
                     .ThenInclude(b => b.Categorias).ThenInclude(productoBaseCategory => productoBaseCategory.Category)
                     .FirstOrDefaultAsync(v => v.Status == ProductoVarianteStatus.Active &&
-                                              (v.CodigoBarras == cleanCode || v.SKU == cleanCode), cancellationToken);
+                                              ((v.CodigoBarras != null && v.CodigoBarras.ToLower() == cleanCodeLower) ||
+                                               v.SKU.ToLower() == cleanCodeLower), cancellationToken);
 
                 if (varianteMatch != null)
                 {
@@ -104,7 +108,9 @@ public partial class SaleService
                         productoBase.ImagenUrl, // ImagenUrl
                         productoBase.UnidadMedida ?? "UND", // UnidadMedida
                         productoBase.Categorias?.Select(s => new CategoriaDetailDto(s.Category.Id, s.Category.Name,
-                            s.Category.Description, s.Category.CreatedAt, s.Category.UpdatedAt)).ToList() // Categoria
+                            s.Category.Description, s.Category.CreatedAt, s.Category.UpdatedAt)).ToList(), // Categoria
+                        productoBase.RequiereSerial,
+                        varianteMatch.Atributos
                     );
                 }
 
@@ -141,8 +147,12 @@ public partial class SaleService
                     variantesQuery = variantesQuery.Where(v =>
                         v.ProductoBase.Name.ToLower().Contains(cleanQuery) ||
                         v.ProductoBase.Code.ToLower().Contains(cleanQuery) ||
+                        (v.ProductoBase.Description != null && v.ProductoBase.Description.ToLower().Contains(cleanQuery)) ||
+                        (v.ProductoBase.Marca != null && v.ProductoBase.Marca.Nombre.ToLower().Contains(cleanQuery)) ||
                         (v.SKU != null && v.SKU.ToLower().Contains(cleanQuery)) ||
-                        (v.CodigoBarras != null && v.CodigoBarras.ToLower().Contains(cleanQuery)));
+                        (v.CodigoBarras != null && v.CodigoBarras.ToLower().Contains(cleanQuery)) ||
+                        (v.Atributos != null && v.Atributos.ToLower().Contains(cleanQuery)) ||
+                        v.UnidadesFisicas.Any(u => u.SerialNumber.ToLower().Contains(cleanQuery)));
                 }
 
                 var variantes = await variantesQuery
@@ -176,7 +186,9 @@ public partial class SaleService
                         b.ImagenUrl,
                         b.UnidadMedida ?? "UND",
                         b.Categorias?.Select(s => new CategoriaDetailDto(s.Category.Id, s.Category.Name,
-                            s.Category.Description, s.Category.CreatedAt, s.Category.UpdatedAt)).ToList()
+                            s.Category.Description, s.Category.CreatedAt, s.Category.UpdatedAt)).ToList(),
+                        b.RequiereSerial,
+                        v.Atributos
                     ));
                 }
 

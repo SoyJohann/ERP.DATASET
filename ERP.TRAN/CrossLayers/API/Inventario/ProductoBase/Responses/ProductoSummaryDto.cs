@@ -1,4 +1,5 @@
 ﻿using ERP.TRAN.CrossLayers.API.Inventario.Categoria.Responses;
+using ERP.TRAN.CrossLayers.API.Inventario.ProductoVariante.Enums;
 using ERP.TRAN.CrossLayers.API.Inventario.ProductoVariante.Responses;
 
 namespace ERP.TRAN.CrossLayers.API.Inventario.ProductoBase.Responses;
@@ -19,5 +20,7 @@ public record ProductoSummaryDto
     string? ImagenUrl,
     string? Tags,
     bool Activo,
-    List<ProductoVarianteDetailDto> ProductoVariantes
+    List<ProductoVarianteDetailDto> ProductoVariantes,
+    ProductoBaseStatus Estado = ProductoBaseStatus.Active,
+    bool RequiereSerial = false
 );

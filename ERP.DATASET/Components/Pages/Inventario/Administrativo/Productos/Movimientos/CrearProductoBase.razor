@@ -102,17 +102,15 @@
 
                         <div class="col-md-6">
                             <label class="form-label fw-semibold small text-secondary">Costo unitario referencial</label>
-                            <div class="input-group">
-                                <span class="input-group-text bg-light">$</span>
-                                <input type="number" @bind="_form.Costo_Unitario" class="form-control" step="0.01"/>
-                            </div>
+                            <CurrencyInput CssClass="form-control"
+                                           Value="_form.Costo_Unitario"
+                                           ValueChanged="@(v => _form.Costo_Unitario = v ?? 0m)" />
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-semibold small text-secondary">Precio de venta</label>
-                            <div class="input-group">
-                                <span class="input-group-text bg-light">$</span>
-                                <input type="number" @bind="_form.Precio_Venta" class="form-control" step="0.01"/>
-                            </div>
+                            <CurrencyInput CssClass="form-control"
+                                           Value="_form.Precio_Venta"
+                                           ValueChanged="@(v => _form.Precio_Venta = v ?? 0m)" />
                         </div>
 
                         <div class="col-12">
@@ -137,6 +135,14 @@
                             <div class="form-check form-switch mb-2">
                                 <input type="checkbox" @bind="_form.ExentoIVA" class="form-check-input" id="exentoIvaProducto"/>
                                 <label class="form-check-label fw-medium small" for="exentoIvaProducto">Exento de IVA</label>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="form-check form-switch mt-4 mb-2">
+                                <input type="checkbox" @bind="_form.RequiereSerial" class="form-check-input" id="requiereSerialProducto"/>
+                                <label class="form-check-label fw-semibold small" for="requiereSerialProducto">Requiere serial / IMEI</label>
+                                <div class="form-text small">Si se activa, en el POS será obligatorio escanear o escribir el serial de cada unidad para venderla.</div>
                             </div>
                         </div>
 
@@ -220,11 +226,15 @@
                     <div class="row g-2 mb-3">
                         <div class="col-md-6">
                             <label class="form-label fw-semibold small text-secondary">Precio de venta</label>
-                            <input type="number" class="form-control" @bind="_nuevaVariante.Precio_Venta" step="0.01"/>
+                            <CurrencyInput CssClass="form-control"
+                                           Value="_nuevaVariante.Precio_Venta"
+                                           ValueChanged="@(v => _nuevaVariante.Precio_Venta = v ?? 0m)" />
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-semibold small text-secondary">Costo unitario</label>
-                            <input type="number" class="form-control" @bind="_nuevaVariante.Costo_Unitario" step="0.01"/>
+                            <CurrencyInput CssClass="form-control"
+                                           Value="_nuevaVariante.Costo_Unitario"
+                                           ValueChanged="@(v => _nuevaVariante.Costo_Unitario = v ?? 0m)" />
                         </div>
                     </div>
                     <div class="mb-3">

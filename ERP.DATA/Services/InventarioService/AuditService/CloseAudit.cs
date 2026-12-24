@@ -84,27 +84,15 @@ public partial class AuditoriaService
                 physicalUnit.UpdatedBy = request._CloserAuth0Id;
             }
 
-            // 4. Faltantes: descontar stock y dejar constancia del movimiento de pérdida
+            // 4. Faltantes: descontar stock y dejar constancia del movimiento de pérdida.
+            // Movements.ProductoVarianteId es obligatorio (FK), por lo que se registra
+            // un movimiento de pérdida por variante y no uno global sin producto.
             if (faltantes.Count > 0)
             {
-                var movimientoPerdida = new Movement
-                {
-                    AuditId = audit.Id,
-                    OrigenWarehouseId = bodegaAuditoriaId,
-                    DestinationWarehouseId = null,
-                    Type = TipoMovimiento.Perdida,
-                    Quantity = faltantes.Count,
-                    UnitCost = 0,
-                    Observations = request.Conclusions,
-                    CreatedAt = DateTime.UtcNow,
-                    CreatedBy = userId.Value
-                };
-                _context.Movements.Add(movimientoPerdida);
-
-                // Agrupamos el descuento total por variante para evitar restar unidad por unidad de forma repetitiva
                 var faltantesPorVariante = physicalUnits
                     .Where(u => faltantes.Any(f => f.UnitProductId == u.Id))
-                    .GroupBy(u => u.ProductoVarianteId);
+                    .GroupBy(u => u.ProductoVarianteId)
+                    .ToList();
 
                 var variantIdsFaltantes = faltantesPorVariante.Select(g => g.Key).ToList();
 
@@ -113,8 +101,26 @@ public partial class AuditoriaService
                                 variantIdsFaltantes.Contains(s.ProductoVarianteId))
                     .ToListAsync(cancellationToken);
 
+                var movimientosPerdida = new Dictionary<int, Movement>();
+
                 foreach (var grupo in faltantesPorVariante)
                 {
+                    var movimientoPerdida = new Movement
+                    {
+                        AuditId = audit.Id,
+                        OrigenWarehouseId = bodegaAuditoriaId,
+                        DestinationWarehouseId = null,
+                        ProductoVarianteId = grupo.Key,
+                        Type = TipoMovimiento.Perdida,
+                        Quantity = grupo.Count(),
+                        UnitCost = 0,
+                        Observations = request.Conclusions,
+                        CreatedAt = DateTime.UtcNow,
+                        CreatedBy = userId.Value
+                    };
+                    _context.Movements.Add(movimientoPerdida);
+                    movimientosPerdida[grupo.Key] = movimientoPerdida;
+
                     var stockOrigen = stockFaltantes.FirstOrDefault(s => s.ProductoVarianteId == grupo.Key);
                     if (stockOrigen != null)
                     {
@@ -126,6 +132,9 @@ public partial class AuditoriaService
                 {
                     var unidad = physicalUnits.FirstOrDefault(u => u.Id == detalle.UnitProductId);
                     if (unidad is null) continue;
+
+                    if (!movimientosPerdida.TryGetValue(unidad.ProductoVarianteId, out var movimientoPerdida))
+                        continue;
 
                     _context.UnitProductMovements.Add(new UnitProductMovement
                     {
@@ -140,28 +149,37 @@ public partial class AuditoriaService
                 }
             }
 
-            // 5. Sobrantes: crear la unidad física, sumar stock y dejar constancia del movimiento de entrada
+            // 5. Sobrantes: crear la unidad física, sumar stock y dejar constancia del
+            // movimiento de entrada. Igual que en faltantes, el movimiento se crea por
+            // variante porque ProductoVarianteId es obligatorio.
             if (sobrantes.Count > 0)
             {
-                var movimientoEntrada = new Movement
-                {
-                    AuditId = audit.Id,
-                    OrigenWarehouseId = bodegaAuditoriaId,
-                    DestinationWarehouseId = null,
-                    Type = TipoMovimiento.Entrada,
-                    Quantity = sobrantes.Count,
-                    UnitCost = 0,
-                    Observations = request.Conclusions,
-                    CreatedAt = DateTime.UtcNow,
-                    CreatedBy = request._CloserAuth0Id
-                };
-                _context.Movements.Add(movimientoEntrada);
-
                 var variantIdsSobrantes = sobrantes.Select(d => d.ProductoVarianteId).Distinct().ToList();
                 var stockSobrantes = await _context.WarehouseStock
                     .Where(s => s.WarehouseId == bodegaAuditoriaId &&
                                 variantIdsSobrantes.Contains(s.ProductoVarianteId))
                     .ToListAsync(cancellationToken);
+
+                var movimientosEntrada = new Dictionary<int, Movement>();
+
+                foreach (var grupo in sobrantes.GroupBy(d => d.ProductoVarianteId))
+                {
+                    var movimientoEntrada = new Movement
+                    {
+                        AuditId = audit.Id,
+                        OrigenWarehouseId = bodegaAuditoriaId,
+                        DestinationWarehouseId = null,
+                        ProductoVarianteId = grupo.Key,
+                        Type = TipoMovimiento.Entrada,
+                        Quantity = grupo.Count(),
+                        UnitCost = 0,
+                        Observations = request.Conclusions,
+                        CreatedAt = DateTime.UtcNow,
+                        CreatedBy = request._CloserAuth0Id
+                    };
+                    _context.Movements.Add(movimientoEntrada);
+                    movimientosEntrada[grupo.Key] = movimientoEntrada;
+                }
 
                 foreach (var detalle in sobrantes)
                 {
@@ -179,7 +197,7 @@ public partial class AuditoriaService
                     _context.UnitProductMovements.Add(new UnitProductMovement
                     {
                         UnidadProducto = nuevaUnidad, // Vinculación por navegación, igual que Movimiento — EF resuelve el Id real al guardar
-                        Movimiento = movimientoEntrada,
+                        Movimiento = movimientosEntrada[detalle.ProductoVarianteId],
                         TipoMovimiento = TipoMovimiento.Entrada,
                         BodegaOrigenId = bodegaAuditoriaId,
                         BodegaDestinoId = null,

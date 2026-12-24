@@ -1,3 +1,4 @@
+using ERP.TRAN.CrossLayers.Core.Agreggates.Payments;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.WarehouseInventory;
@@ -23,7 +24,8 @@ public partial class MainDataContext
         {
             e.ToTable("Sales");
             e.HasKey(s => s.Id);
-            e.Property(s => s.SaleNumber).HasMaxLength(30).IsRequired();
+            e.Property(s => s.SaleNumber).HasMaxLength(50).IsRequired();
+            e.Property(s => s.Version).IsRowVersion();
             e.HasIndex(s => s.SaleNumber).IsUnique();
             e.HasOne(s => s.Client).WithMany().HasForeignKey(s => s.ClientId);
             e.HasOne(s => s.Warehouse).WithMany().HasForeignKey(s => s.WarehouseId);
@@ -114,6 +116,34 @@ public partial class MainDataContext
             e.HasKey(r => r.Id);
             e.Property(r => r.Motivo).HasMaxLength(500).IsRequired();
             e.HasOne(r => r.Sale).WithMany().HasForeignKey(r => r.SaleId);
+        });
+
+        modelBuilder.Entity<PosShift>(e =>
+        {
+            e.ToTable("PosShifts");
+            e.HasKey(s => s.Id);
+            e.Property(s => s.Version).IsRowVersion();
+        });
+
+        modelBuilder.Entity<SalePayment>(e =>
+        {
+            e.ToTable("SalePayments");
+            e.HasKey(p => p.Id);
+
+            e.Property(p => p.IdempotencyKey).HasMaxLength(100);
+
+            // Idempotencia a nivel de base de datos: la misma clave no puede
+            // registrarse dos veces para la misma venta. En PostgreSQL los NULL
+            // no chocan entre sí, así que los pagos sin clave siguen permitidos.
+            e.HasIndex(p => new { p.SaleId, p.IdempotencyKey })
+                .IsUnique()
+                .HasDatabaseName("IX_SalePayments_SaleId_IdempotencyKey");
+
+            // El turno que recibe el pago/abono no se elimina mientras existan pagos.
+            e.HasOne(p => p.PosShift)
+                .WithMany()
+                .HasForeignKey(p => p.PosShiftId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<DocumentoElectronico>(e =>

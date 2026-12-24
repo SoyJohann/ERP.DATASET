@@ -1,0 +1,217 @@
+@using System.Globalization
+@using System.Text
+
+<div class="input-group @(Small ? "input-group-sm" : "")">
+    @if (ShowCurrencySymbol)
+    {
+        <span class="input-group-text bg-light">$</span>
+    }
+    <input id="@Id"
+           type="text"
+           inputmode="numeric"
+           autocomplete="off"
+           class="@CssClass"
+           placeholder="@Placeholder"
+           value="@_text"
+           @oninput="HandleInput"
+           @onblur="HandleBlur" />
+</div>
+
+@code {
+    /// <summary>
+    /// Valor numérico del campo. Si AllowEmpty es true, puede ser null.
+    /// </summary>
+    [Parameter] public decimal? Value { get; set; }
+
+    [Parameter] public EventCallback<decimal?> ValueChanged { get; set; }
+
+    [Parameter] public string? Id { get; set; }
+
+    [Parameter] public string CssClass { get; set; } = "form-control";
+
+    [Parameter] public string? Placeholder { get; set; }
+
+    [Parameter] public bool ShowCurrencySymbol { get; set; } = true;
+
+    [Parameter] public bool AllowEmpty { get; set; }
+
+    [Parameter] public bool Small { get; set; }
+
+    private string _text = string.Empty;
+    private decimal? _lastValue;
+    private bool _initialized;
+
+    protected override void OnParametersSet()
+    {
+        if (!_initialized || Value != _lastValue)
+        {
+            _initialized = true;
+            _lastValue = Value;
+            _text = FormatValue(Value);
+        }
+    }
+
+    private async Task HandleInput(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString() ?? string.Empty;
+        var formatted = SanitizeAndFormat(raw, out var parsed);
+
+        _text = formatted;
+
+        if (parsed.HasValue)
+        {
+            _lastValue = parsed;
+            await ValueChanged.InvokeAsync(parsed);
+        }
+        else if (AllowEmpty)
+        {
+            _lastValue = null;
+            await ValueChanged.InvokeAsync(null);
+        }
+        else if (_lastValue != 0m)
+        {
+            _lastValue = 0m;
+            await ValueChanged.InvokeAsync(0m);
+        }
+    }
+
+    private async Task HandleBlur()
+    {
+        if (string.IsNullOrWhiteSpace(_text))
+        {
+            if (AllowEmpty)
+            {
+                _text = string.Empty;
+                _lastValue = null;
+                await ValueChanged.InvokeAsync(null);
+            }
+            else
+            {
+                _text = "0";
+                _lastValue = 0m;
+                await ValueChanged.InvokeAsync(0m);
+            }
+
+            return;
+        }
+
+        var formatted = SanitizeAndFormat(_text, out var parsed);
+        _text = parsed.HasValue ? FormatValue(parsed) : formatted;
+
+        if (!parsed.HasValue && !AllowEmpty)
+        {
+            _text = "0";
+            _lastValue = 0m;
+            await ValueChanged.InvokeAsync(0m);
+        }
+    }
+
+    /// <summary>
+    /// Deja solo dígitos y una coma opcional para centavos.
+    /// Los puntos se tratan como separadores de miles y se recalculan.
+    /// </summary>
+    private static string SanitizeAndFormat(string raw, out decimal? parsed)
+    {
+        var integerDigits = new StringBuilder();
+        var decimalDigits = new StringBuilder();
+        var commaSeen = false;
+
+        foreach (var ch in raw)
+        {
+            if (char.IsDigit(ch))
+            {
+                if (commaSeen)
+                {
+                    if (decimalDigits.Length < 2)
+                        decimalDigits.Append(ch);
+                }
+                else
+                {
+                    integerDigits.Append(ch);
+                }
+            }
+            else if (ch == ',' && !commaSeen && integerDigits.Length > 0)
+            {
+                commaSeen = true;
+            }
+        }
+
+        if (integerDigits.Length == 0 && decimalDigits.Length == 0)
+        {
+            parsed = null;
+            return string.Empty;
+        }
+
+        var integerPart = integerDigits.ToString().TrimStart('0');
+        if (integerPart.Length == 0)
+            integerPart = "0";
+
+        var grouped = GroupThousands(integerPart);
+        var formatted = commaSeen
+            ? $"{grouped},{decimalDigits}"
+            : grouped;
+
+        var numeric = decimalDigits.Length > 0
+            ? $"{integerPart}.{decimalDigits}"
+            : integerPart;
+
+        parsed = decimal.TryParse(
+            numeric,
+            NumberStyles.Number,
+            CultureInfo.InvariantCulture,
+            out var value)
+            ? value
+            : null;
+
+        return formatted;
+    }
+
+    private static string FormatValue(decimal? value)
+    {
+        if (!value.HasValue)
+            return string.Empty;
+
+        var number = value.Value;
+        var isNegative = number < 0;
+        number = Math.Abs(number);
+
+        var integerPart = decimal.Truncate(number).ToString("0", CultureInfo.InvariantCulture);
+        var fractionalPart = number - decimal.Truncate(number);
+
+        var formatted = GroupThousands(integerPart);
+
+        if (fractionalPart != 0)
+        {
+            var decimalText = fractionalPart
+                .ToString("0.##", CultureInfo.InvariantCulture)
+                .TrimStart('0')
+                .TrimStart('.');
+
+            if (decimalText.Length > 0)
+                formatted = $"{formatted},{decimalText}";
+        }
+
+        return isNegative ? $"-{formatted}" : formatted;
+    }
+
+    private static string GroupThousands(string digits)
+    {
+        if (digits.Length <= 3)
+            return digits;
+
+        var builder = new StringBuilder(digits.Length + digits.Length / 3);
+        var firstGroup = digits.Length % 3;
+        if (firstGroup == 0)
+            firstGroup = 3;
+
+        builder.Append(digits.AsSpan(0, firstGroup));
+
+        for (var i = firstGroup; i < digits.Length; i += 3)
+        {
+            builder.Append('.');
+            builder.Append(digits.AsSpan(i, 3));
+        }
+
+        return builder.ToString();
+    }
+}

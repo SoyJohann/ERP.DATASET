@@ -85,7 +85,9 @@ public partial class SaleService
 
             var sale = new Sale
             {
-                SaleNumber = "PENDIENTE",
+                // Clave provisional única para obtener el Id de la venta sin choques
+                // entre ventas concurrentes; luego se reemplaza por el número definitivo.
+                SaleNumber = $"PROV-{Guid.NewGuid():N}",
                 ClientId = request.ClientId,
                 WarehouseId = request.WarehouseId,
                 StoreId = request.StoreId,
@@ -102,6 +104,7 @@ public partial class SaleService
             await context.SaveChangesAsync(cancellationToken);
 
             sale.SaleNumber = $"POS-{DateTime.UtcNow:yyyyMMdd}-{sale.Id:D4}";
+
             decimal subtotal = 0;
             decimal totalTax = 0;
 
@@ -187,30 +190,57 @@ public partial class SaleService
             sale.TaxAmount = totalTax;
             sale.Total = subtotal + totalTax;
 
+            SalePayment? payment = null;
+            decimal appliedAmount = 0m;
             decimal? cashReceived = null;
             decimal? changeGiven = null;
-            if (request.PaymentMethod == PaymentMethod.Cash && request.CashReceived.HasValue)
+
+            if (request.PaymentMethod == PaymentMethod.Credit)
             {
-                cashReceived = request.CashReceived.Value;
-                changeGiven = Math.Max(0, cashReceived.Value - request.PaymentAmount);
+                if (request.PaymentAmount > 0m)
+                    throw new InvalidOperationException(
+                        "Una venta a crédito no registra pago inicial. Use el método de pago real para registrar el abono.");
+            }
+            else
+            {
+                if (request.PaymentMethod is PaymentMethod.DebitCard or PaymentMethod.CreditCard
+                        or PaymentMethod.BankTransfer or PaymentMethod.Nequi
+                    && request.PaymentAmount > sale.Total)
+                {
+                    throw new InvalidOperationException(
+                        "El pago con tarjeta o transferencia no puede exceder el total de la venta.");
+                }
+
+                appliedAmount = Math.Min(request.PaymentAmount, sale.Total);
+
+                if (appliedAmount > 0m)
+                {
+                    if (request.PaymentMethod == PaymentMethod.Cash && request.CashReceived.HasValue)
+                    {
+                        cashReceived = request.CashReceived.Value;
+                        changeGiven = Math.Max(0m, cashReceived.Value - appliedAmount);
+                    }
+
+                    payment = new SalePayment
+                    {
+                        Sale = sale,
+                        PosShiftId = shift?.Id,
+                        IsInitial = true,
+                        Amount = appliedAmount,
+                        Method = request.PaymentMethod,
+                        CashReceived = cashReceived,
+                        ChangeGiven = changeGiven,
+                        PaidAt = DateTime.UtcNow,
+                        CreatedBy = request._CreatorAuth0Id,
+                        CreatedAt = DateTime.UtcNow
+                    };
+                    context.SalePayments.Add(payment);
+                }
             }
 
-            var payment = new SalePayment
-            {
-                Sale = sale,
-                Amount = request.PaymentAmount,
-                Method = request.PaymentMethod,
-                CashReceived = cashReceived,
-                ChangeGiven = changeGiven,
-                PaidAt = DateTime.UtcNow,
-                CreatedBy = request._CreatorAuth0Id,
-                CreatedAt = DateTime.UtcNow
-            };
-            context.SalePayments.Add(payment);
-
-            sale.PaymentStatus = request.PaymentAmount >= sale.Total
+            sale.PaymentStatus = appliedAmount >= sale.Total
                 ? PaymentStatus.Paid
-                : request.PaymentAmount > 0
+                : appliedAmount > 0
                     ? PaymentStatus.Partial
                     : PaymentStatus.Pending;
 
@@ -224,8 +254,8 @@ public partial class SaleService
                 await PosShiftTotals.AddSaleAsync(
                     context,
                     shift.Id,
-                    payment.Method,
-                    payment.Amount,
+                    payment?.Method ?? request.PaymentMethod,
+                    appliedAmount,
                     sale.Total,
                     cancellationToken);
             }

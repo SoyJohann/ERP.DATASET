@@ -1,0 +1,252 @@
+@page "/ia/practica"
+@rendermode InteractiveServer
+@layout ERP.DATASET.Components.Layout.EmptyLayout
+@attribute [AllowAnonymous]
+
+@using ERP.DATA.Services.AIService
+@using ERP.TRAN.CrossLayers.API.AI.Requests
+@using ERP.TRAN.CrossLayers.API.AI.Responses
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.Extensions.Options
+
+@inject AsistenteIaService Asistente
+@inject IOptions<AiOptions> OpcionesIa
+@inject ILogger<PracticaIa> Logger
+
+<PageTitle>Práctica IA · ERP</PageTitle>
+
+<div class="min-h-screen bg-slate-100 px-4 py-8 font-sans text-slate-900">
+    <div class="mx-auto flex max-w-3xl flex-col gap-4">
+
+        <!-- Encabezado -->
+        <div class="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+            <div>
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-blue-700">Laboratorio</span>
+                <h1 class="text-xl font-bold tracking-tight">Práctica Microsoft.Extensions.AI</h1>
+                <p class="mt-0.5 text-xs text-slate-500">
+                    Página anónima de pruebas. No uses datos reales de clientes aquí.
+                </p>
+            </div>
+            <a href="/" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100">
+                <i class="bi bi-arrow-left"></i> Volver
+            </a>
+        </div>
+
+        <!-- Configuración activa -->
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-[11px] text-slate-500">
+            <span><i class="bi bi-hdd-network"></i> Endpoint: <code class="font-mono text-slate-700">@_opciones.Endpoint</code></span>
+            <span><i class="bi bi-cpu"></i> Modelo: <code class="font-mono text-slate-700">@_opciones.ModelId</code></span>
+            <span><i class="bi bi-tools"></i> Herramientas: @(_opciones.HabilitarHerramientas ? "activas (stock y ventas)" : "desactivadas")</span>
+            <span>@(FaltaApiKey ? "⚠️ Sin API key" : "🔑 Configurado")</span>
+        </div>
+
+        @if (FaltaApiKey)
+        {
+            <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+                <strong>Falta la API key.</strong>
+                Configúrala con la variable de entorno <code class="font-mono">AI__ApiKey</code>
+                o con <code class="font-mono">dotnet user-secrets set "AI:ApiKey" "tu-key" --project ERP.DATASET/ERP.DATASET.csproj</code>.
+            </div>
+        }
+
+        <!-- Conversación -->
+        <div class="flex min-h-[320px] flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            @if (_historial.Count == 0)
+            {
+                <div class="m-auto max-w-md text-center">
+                    <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-xl text-blue-600">
+                        <i class="bi bi-stars"></i>
+                    </div>
+                    <p class="text-sm font-semibold text-slate-700">Haz tu primera pregunta</p>
+                    <p class="mt-1 text-xs text-slate-500">
+                        Esto es un chat de práctica: el historial se mantiene solo en esta pestaña.
+                    </p>
+                    <div class="mt-4 flex flex-wrap justify-center gap-2">
+                        @foreach (var ejemplo in Ejemplos)
+                        {
+                            <button type="button"
+                                    class="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-100"
+                                    @onclick="() => UsarEjemplo(ejemplo)">
+                                @ejemplo
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
+            else
+            {
+                @foreach (var mensaje in _historial)
+                {
+                    var esUsuario = mensaje.Rol == "user";
+                    <div class="flex @(esUsuario ? "justify-end" : "justify-start")">
+                        <div class="max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap @(esUsuario ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-800")">
+                            @mensaje.Contenido
+                        </div>
+                    </div>
+                }
+
+                @if (_cargando)
+                {
+                    <div class="flex justify-start">
+                        <div class="flex items-center gap-2 rounded-2xl bg-slate-100 px-4 py-2.5 text-sm text-slate-500">
+                            <span class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-300 border-t-blue-600"></span>
+                            Pensando…
+                        </div>
+                    </div>
+                }
+            }
+
+            @if (_error is not null)
+            {
+                <div class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                    <i class="bi bi-exclamation-triangle"></i> @_error
+                </div>
+            }
+        </div>
+
+        <!-- Entrada -->
+        <div class="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+            <textarea @bind="_pregunta"
+                      @bind:event="oninput"
+                      @onkeydown="OnKeyDown"
+                      rows="3"
+                      placeholder="Escribe tu pregunta… (Ctrl+Enter para enviar)"
+                      class="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100"></textarea>
+
+            <div class="mt-2 flex items-center justify-between gap-2">
+                <span class="text-[11px] text-slate-400">
+                    @if (_ultima is not null)
+                    {
+                        <span>@_ultima.Modelo · @_ultima.TokensEntrada/@_ultima.TokensSalida tokens</span>
+                    }
+                </span>
+                <div class="flex items-center gap-2">
+                    <button type="button"
+                            class="rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-40"
+                            disabled="@(_cargando || _historial.Count == 0)"
+                            @onclick="Limpiar">
+                        Limpiar
+                    </button>
+                    <button type="button"
+                            class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            disabled="@(_cargando || string.IsNullOrWhiteSpace(_pregunta))"
+                            @onclick="EnviarAsync">
+                        <i class="bi bi-send"></i> Enviar
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <p class="text-center text-[11px] text-slate-400">
+            Las capas gratuitas pueden usar tus prompts para entrenar. No pegues datos personales ni secretos.
+        </p>
+    </div>
+</div>
+
+@code {
+    private static readonly string[] Ejemplos =
+    [
+        "Explica en dos frases qué es Microsoft.Extensions.AI.",
+        "¿Cuánto vendimos hoy y por qué método de pago?",
+        "¿Qué stock hay del SKU POLO-ROJ-M?",
+        "Dame 3 ideas para mejorar el control de inventario de un ERP."
+    ];
+
+    private readonly List<MensajeIaDto> _historial = [];
+    private string _pregunta = string.Empty;
+    private bool _cargando;
+    private string? _error;
+    private PreguntarIaResponse? _ultima;
+
+    private AiOptions _opciones => OpcionesIa.Value;
+
+    private bool FaltaApiKey =>
+        string.IsNullOrWhiteSpace(_opciones.ApiKey) && !EsEndpointLocal(_opciones.Endpoint);
+
+    private static bool EsEndpointLocal(string endpoint) =>
+        endpoint.Contains("localhost", StringComparison.OrdinalIgnoreCase) ||
+        endpoint.Contains("127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+        endpoint.Contains("erp-ai", StringComparison.OrdinalIgnoreCase);
+
+    private async Task UsarEjemplo(string ejemplo)
+    {
+        _pregunta = ejemplo;
+        await EnviarAsync();
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && e.CtrlKey)
+        {
+            await EnviarAsync();
+        }
+    }
+
+    private async Task EnviarAsync()
+    {
+        if (_cargando || string.IsNullOrWhiteSpace(_pregunta))
+        {
+            return;
+        }
+
+        var pregunta = _pregunta.Trim();
+
+        // El historial se envía ANTES de agregar la pregunta actual:
+        // AsistenteIaService ya agrega la pregunta como último mensaje de usuario.
+        var historialPrevio = _historial.ToList();
+        _historial.Add(new MensajeIaDto { Rol = "user", Contenido = pregunta });
+
+        _pregunta = string.Empty;
+        _error = null;
+        _cargando = true;
+
+        try
+        {
+            var respuesta = await Asistente.PreguntarAsync(new PreguntarIaRequest
+            {
+                Pregunta = pregunta,
+                Historial = historialPrevio
+            });
+
+            _ultima = respuesta;
+            _historial.Add(new MensajeIaDto { Rol = "assistant", Contenido = respuesta.Respuesta });
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error al consultar el proveedor de IA");
+            _historial.RemoveAt(_historial.Count - 1);
+            _error = MensajeAmigable(ex);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private static string MensajeAmigable(Exception ex)
+    {
+        var mensaje = ex.Message;
+
+        if (mensaje.Contains("401") || mensaje.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase))
+            return "La API key es inválida o no está configurada (401).";
+
+        if (mensaje.Contains("429") || mensaje.Contains("rate", StringComparison.OrdinalIgnoreCase))
+            return "Alcanzaste el límite de la capa gratuita (429). Espera un momento o cambia de proveedor.";
+
+        if (mensaje.Contains("404") || mensaje.Contains("model", StringComparison.OrdinalIgnoreCase))
+            return "El modelo configurado no existe o no está disponible. Revisa AI:ModelId.";
+
+        if (mensaje.Contains("Connection", StringComparison.OrdinalIgnoreCase) || mensaje.Contains("connect", StringComparison.OrdinalIgnoreCase))
+            return "No se pudo conectar con el endpoint. Revisa AI:Endpoint y tu conexión.";
+
+        return mensaje.Length > 300 ? mensaje[..300] + "…" : mensaje;
+    }
+
+    private void Limpiar()
+    {
+        _historial.Clear();
+        _ultima = null;
+        _error = null;
+        _pregunta = string.Empty;
+    }
+}

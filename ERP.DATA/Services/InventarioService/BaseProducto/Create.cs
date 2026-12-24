@@ -1,4 +1,5 @@
 ﻿using ERP.TRAN.CrossLayers.API.Inventario.ProductoBase.Requests;
+using ERP.TRAN.CrossLayers.API.Inventario.ProductoVariante.Enums;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory;
 using Microsoft.EntityFrameworkCore;
 
@@ -53,10 +54,11 @@ public partial class ProductoBaseManager
             GravadoICA = request.GravadoICA,
             CodigoTributario = request.CodigoTributario,
             EsPerecedero = request.EsPerecedero,
-            BaseStatus = 0,
+            RequiereSerial = request.RequiereSerial,
+            BaseStatus = request.Estado,
             CreatedAt = DateTime.UtcNow,
             CreatedBy = 1,
-            IsActive = true
+            IsActive = request.Estado == ProductoBaseStatus.Active
         };
         
         // Mapeo correcto de la relación de muchos a muchos con categorías

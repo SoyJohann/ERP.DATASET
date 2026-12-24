@@ -175,6 +175,7 @@ public partial class CrearProductoBase : ComponentBase
                 Notas = _form.Notas?.Trim(),
                 Tags = _form.Tags?.Trim(),
                 EsPerecedero = _form.Es_Perecedero,
+                RequiereSerial = _form.RequiereSerial,
                 FechaCaducidad = _form.FechaCaducidad,
                 HasVariantes = false,
                 MarcaId = _form.MarcaId

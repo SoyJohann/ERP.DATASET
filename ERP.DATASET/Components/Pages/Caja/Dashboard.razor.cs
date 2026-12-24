@@ -19,6 +19,7 @@ public partial class Dashboard
 
     private ActiveUserShiftDto? _activeShift;
     private List<PosTerminalDto> _availableTerminals = new();
+    private List<ActiveUserShiftDto> _openShifts = new();
     private OpenShiftRequest _request = new();
 
     private bool _isSubmitting;
@@ -27,9 +28,11 @@ public partial class Dashboard
 
     // Cierre de Caja Modal
     private bool _showCloseModal;
+    private ActiveUserShiftDto? _shiftToClose;
     private bool _hasStaleShift;
     private bool _isClosing;
     private string? _closeModalError;
+    private string? _closeModalInfo;
     private CloseShiftRequest _closeRequest = new();
 
     protected override async Task OnInitializedAsync()
@@ -54,16 +57,17 @@ public partial class Dashboard
             _activeShift = await CajaManager.GetActiveShiftForUserAsync(_currentUserId);
 
             // 1b. Detectar turno sin cerrar del día anterior
-            if (_activeShift != null && _activeShift.OpenedAt.Date < DateTime.UtcNow.Date)
-            {
-                _hasStaleShift = true;
-            }
+            _hasStaleShift = _activeShift != null && _activeShift.OpenedAt.Date < DateTime.UtcNow.Date;
+
+            // 1c. Turnos abiertos en el sistema (incluye los de otros cajeros que
+            //     deben cerrarse antes de abrir una caja nueva en esa terminal).
+            _openShifts = await CajaManager.ListOpenShiftsAsync();
 
             // 2. Si no tiene turno abierto, cargar las cajas disponibles
             if (_activeShift == null)
             {
                 _availableTerminals = await CajaManager.GetAvailableTerminalsForUserAsync(_currentUserId, _currentUserRole);
-                
+
                 // Si solo hay una terminal libre disponible, preseleccionarla
                 var freeTerminals = _availableTerminals.Where(t => !t.HasActiveShift).ToList();
                 if (freeTerminals.Count == 1)
@@ -113,6 +117,22 @@ public partial class Dashboard
             // Redirigir a la pantalla de ventas
             NavigationManager.NavigateTo("/ventas/nueva");
         }
+        catch (PendingShiftClosureException ex)
+        {
+            if (ex.IsOwnShift)
+            {
+                // El turno pendiente es del propio cajero: se le lleva directo al arqueo.
+                await RedirectToClosePendingShiftAsync(ex);
+            }
+            else
+            {
+                // Turno de otro cajero: la alerta es informativa y cerrarlo es opcional.
+                // El usuario puede abrir otra caja disponible sin cerrar la ajena.
+                await LoadCajaStateAsync();
+                _errorMessage = ex.Message +
+                    " Puede cerrarlo ahora si lo desea (opcional) o abrir otra caja disponible.";
+            }
+        }
         catch (Exception ex)
         {
             _errorMessage = ex.Message;
@@ -123,28 +143,78 @@ public partial class Dashboard
         }
     }
 
+    /// <summary>
+    /// Abre el modal de cierre para el turno pendiente del propio cajero.
+    /// Para turnos de otros cajeros solo se muestra la alerta y el cierre queda opcional.
+    /// </summary>
+    private async Task RedirectToClosePendingShiftAsync(PendingShiftClosureException ex)
+    {
+        var turno = await CajaManager.GetOpenShiftByIdAsync(ex.PendingShiftId);
+
+        if (turno == null)
+        {
+            // Otro proceso lo cerró mientras tanto: recargar y dejar abrir.
+            _successMessage = "El turno anterior acaba de cerrarse. Ya puede abrir una caja nueva.";
+            await LoadCajaStateAsync();
+            return;
+        }
+
+        ShowCloseModalFor(turno, ex.Message);
+    }
+
     private void OpenCloseShiftModal()
     {
         if (_activeShift == null) return;
+        ShowCloseModalFor(_activeShift, null);
+    }
 
+    private void ShowCloseModalFor(ActiveUserShiftDto shift, string? info)
+    {
+        _shiftToClose = shift;
         _closeRequest = new CloseShiftRequest
         {
-            PosShiftId = _activeShift.ShiftId,
+            PosShiftId = shift.ShiftId,
             ActualCash = 0,
             Notes = null
         };
         _closeModalError = null;
+        _closeModalInfo = info;
         _showCloseModal = true;
+    }
+
+    /// <summary>Botón "Cerrar turno anterior" de la lista de turnos abiertos.</summary>
+    private async Task ClosePendingShift(int shiftId)
+    {
+        var turno = await CajaManager.GetOpenShiftByIdAsync(shiftId);
+        if (turno == null)
+        {
+            _successMessage = "Ese turno ya fue cerrado por otro usuario.";
+            await LoadCajaStateAsync();
+            return;
+        }
+
+        ShowCloseModalFor(turno,
+            $"Turno #{turno.ShiftId} en '{turno.TerminalName}' de la sucursal " +
+            $"{turno.StoreName}, abierto el {turno.OpenedAt.ToLocalTime():dd/MM/yyyy HH:mm}. " +
+            "Debe cerrarlo antes de abrir una caja nueva.");
     }
 
     private void CloseCloseShiftModal()
     {
         _showCloseModal = false;
+        _shiftToClose = null;
+        _closeModalInfo = null;
     }
 
     private async Task ExecuteCloseShift()
     {
         _closeModalError = null;
+
+        if (_shiftToClose == null)
+        {
+            _closeModalError = "No hay un turno seleccionado para cerrar.";
+            return;
+        }
 
         if (_closeRequest.ActualCash < 0)
         {
@@ -156,11 +226,15 @@ public partial class Dashboard
         {
             _isClosing = true;
 
-            var resultado = await CajaManager.CierreCaja(_closeRequest, default);
+            _closeRequest.PosShiftId = _shiftToClose.ShiftId;
+
+            var resultado = await CajaManager.CierreCaja(_closeRequest, _currentUserId, default);
 
             _showCloseModal = false;
+            _shiftToClose = null;
+            _closeModalInfo = null;
             _successMessage = $"Turno #{resultado.Id} cerrado exitosamente. Efectivo esperado: {resultado.TotalExpectedCash:C0}, Contado: {resultado.ActualCash:C0}, Diferencia: {resultado.Difference:C0}";
-            
+
             // Recargar estado
             await LoadCajaStateAsync();
         }

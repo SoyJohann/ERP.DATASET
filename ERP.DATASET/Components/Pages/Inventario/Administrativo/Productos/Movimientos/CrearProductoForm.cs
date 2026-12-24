@@ -67,6 +67,7 @@ public class CrearProductoForm
     public string? Tags { get; set; }
 
     public bool Es_Perecedero { get; set; }
+    public bool RequiereSerial { get; set; }
     public DateTime? FechaCaducidad { get; set; }
     public bool HasVariantes { get; set; }
     

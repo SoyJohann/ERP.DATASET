@@ -85,7 +85,8 @@ public partial class VentaDetalle
         {
             Amount = Math.Max(0, _pagos.Balance),
             Method = PaymentMethod.Cash,
-            PaidAt = DateTime.Today
+            PaidAt = DateTime.Today,
+            IdempotencyKey = Guid.NewGuid().ToString("N")
         };
         _showPaymentModal = true;
     }
@@ -106,6 +107,7 @@ public partial class VentaDetalle
                 PaidAt = _paymentForm.PaidAt,
                 Reference = _paymentForm.Reference,
                 Notes = _paymentForm.Notes,
+                IdempotencyKey = _paymentForm.IdempotencyKey,
                 _CreatorId = 1
             }, CancellationToken.None);
             
@@ -244,5 +246,6 @@ public partial class VentaDetalle
         public DateTime PaidAt { get; set; } = DateTime.Today;
         public string? Reference { get; set; }
         public string? Notes { get; set; }
+        public string IdempotencyKey { get; set; } = Guid.NewGuid().ToString("N");
     }
 }

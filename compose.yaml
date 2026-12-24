@@ -12,16 +12,21 @@
       - ASPNETCORE_ENVIRONMENT=Development
       # 💡 Magia de Docker: En el Host de la conexión no usas "localhost", usas el nombre del servicio de abajo ("erp-db")
       - ConnectionStrings__DefaultConnection=Host=erp-db;Database=ERP_DB;Username=postgres;Password=1098825894
-      - AI__OllamaEndpoint=http://erp-ai:11434
+      # Endpoint OpenAI-compatible. Por defecto: Gemini (capa gratis).
+      # Define AI_API_KEY en tu entorno o en un archivo .env junto al compose.
+      - AI__Endpoint=https://generativelanguage.googleapis.com/v1beta/openai/
+      - AI__ModelId=gemini-2.5-flash
+      - AI__ApiKey=${AI_API_KEY:-}
     depends_on:
       - erp-db
-      - erp-ailo u
     restart: always
 
-  # 2. EL MOTOR DE IA (OLLAMA LOCAL)
+  # 2. MOTOR DE IA LOCAL (OPCIONAL)
+  # Solo se levanta con: docker compose --profile local-ai up -d
   erp-ai:
     image: ollama/ollama:latest
     container_name: erp_ollama
+    profiles: ["local-ai"]
     volumes:
       - ollama_storage:/root/.ollama # Guarda los modelos en tu disco para no re-descargarlos al reiniciar
     ports:

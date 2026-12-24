@@ -79,8 +79,62 @@ public partial class CajaManager
                 .ThenInclude(t => t.Warehouse)
             .FirstOrDefaultAsync(s => s.CajeroId == userId && s.Status == PosShiftStatus.Open, cancellationToken);
 
-        if (activeShift == null) return null;
+        return activeShift is null ? null : ToActiveShiftDto(activeShift);
+    }
 
+    /// <summary>
+    /// Obtiene el turno abierto de una terminal (si existe), sin importar el cajero.
+    /// Se usa para redirigir al cierre del turno anterior antes de abrir una caja nueva.
+    /// </summary>
+    public async Task<ActiveUserShiftDto?> GetOpenShiftForTerminalAsync(int terminalId, CancellationToken cancellationToken = default)
+    {
+        var activeShift = await _context.PosShifts
+            .Include(s => s.PosTerminal)
+                .ThenInclude(t => t.Store)
+            .Include(s => s.PosTerminal)
+                .ThenInclude(t => t.Warehouse)
+            .FirstOrDefaultAsync(s => s.PosTerminalId == terminalId && s.Status == PosShiftStatus.Open, cancellationToken);
+
+        return activeShift is null ? null : ToActiveShiftDto(activeShift);
+    }
+
+    /// <summary>
+    /// Obtiene un turno abierto por su Id para poder mostrarlo en el flujo de cierre.
+    /// Devuelve null si el turno no existe o ya fue cerrado.
+    /// </summary>
+    public async Task<ActiveUserShiftDto?> GetOpenShiftByIdAsync(int shiftId, CancellationToken cancellationToken = default)
+    {
+        var activeShift = await _context.PosShifts
+            .Include(s => s.PosTerminal)
+                .ThenInclude(t => t.Store)
+            .Include(s => s.PosTerminal)
+                .ThenInclude(t => t.Warehouse)
+            .FirstOrDefaultAsync(s => s.Id == shiftId && s.Status == PosShiftStatus.Open, cancellationToken);
+
+        return activeShift is null ? null : ToActiveShiftDto(activeShift);
+    }
+
+    /// <summary>
+    /// Lista todos los turnos abiertos del sistema. La UI de apertura los usa para
+    /// avisar que hay cajas pendientes de cierre y ofrecer cerrarlas.
+    /// </summary>
+    public async Task<List<ActiveUserShiftDto>> ListOpenShiftsAsync(CancellationToken cancellationToken = default)
+    {
+        var activeShifts = await _context.PosShifts
+            .AsNoTracking()
+            .Include(s => s.PosTerminal)
+                .ThenInclude(t => t.Store)
+            .Include(s => s.PosTerminal)
+                .ThenInclude(t => t.Warehouse)
+            .Where(s => s.Status == PosShiftStatus.Open)
+            .OrderBy(s => s.OpenedAt)
+            .ToListAsync(cancellationToken);
+
+        return activeShifts.Select(ToActiveShiftDto).ToList();
+    }
+
+    private static ActiveUserShiftDto ToActiveShiftDto(ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Sales.PosShift activeShift)
+    {
         return new ActiveUserShiftDto(
             ShiftId: activeShift.Id,
             PosTerminalId: activeShift.PosTerminalId,

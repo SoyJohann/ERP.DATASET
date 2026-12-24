@@ -24,6 +24,12 @@ public class Sale : EntityWithtraceability
     public decimal Total { get; set; }
     public string? Notes { get; set; }
 
+    /// <summary>
+    /// Token de concurrencia optimista (xmin) para proteger la venta
+    /// frente a pagos o modificaciones concurrentes.
+    /// </summary>
+    public uint Version { get; set; }
+
     public Client Client { get; set; } = null!;
     public Warehouse Warehouse { get; set; } = null!;
     public Store Store { get; set; } = null!;

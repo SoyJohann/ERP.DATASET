@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using ERP.DATA.Services.InventarioService.CategoriaService;
 using ERP.DATA.Services.InventarioService.WarehouseService;
 using ERP.DATA.Services.VentasService.ClientService;
@@ -46,6 +47,15 @@ public partial class CrearVenta
 
     // Pistola de códigos de barras
     private string? _barcodeInput;
+
+
+    // Resultados de búsqueda unificada
+    private List<BarcodeLookupResultDto> _searchResults = new();
+    private bool _showSearchResults = false;
+    private bool _searchPerformed = false;
+    private int _selectedSearchResultIndex = -1;
+    private CancellationTokenSource? _searchCts;
+
     private bool _soundEnabled = true;
     private bool _loading = true;
     private bool _saving;
@@ -217,7 +227,23 @@ public partial class CrearVenta
     {
         if (e.Key == "Enter")
         {
-            await ProcessBarcodeScan();
+            await SubmitBarcodeInput();
+        }
+        else if (e.Key == "ArrowDown")
+        {
+            if (_showSearchResults && _searchResults.Any())
+            {
+                _selectedSearchResultIndex = (_selectedSearchResultIndex + 1) % _searchResults.Count;
+            }
+        }
+        else if (e.Key == "ArrowUp")
+        {
+            if (_showSearchResults && _searchResults.Any())
+            {
+                _selectedSearchResultIndex = _selectedSearchResultIndex <= 0
+                    ? _searchResults.Count - 1
+                    : _selectedSearchResultIndex - 1;
+            }
         }
         else if (e.Key == "F2")
         {
@@ -234,125 +260,376 @@ public partial class CrearVenta
         }
         else if (e.Key == "Escape")
         {
-            ClearBarcodeInput();
+            if (_showSearchResults)
+                CloseSearchResults();
+            else
+                ClearBarcodeInput();
+        }
+    }
+
+    private async Task SubmitBarcodeInput()
+    {
+        if (_showSearchResults && _searchResults.Any())
+        {
+            var index = _selectedSearchResultIndex >= 0 && _selectedSearchResultIndex < _searchResults.Count
+                ? _selectedSearchResultIndex
+                : 0;
+            await SelectSearchResult(_searchResults[index]);
+            return;
+        }
+
+        await ProcessBarcodeScan();
+    }
+
+    private enum SearchInputMode
+    {
+        Serial,
+        Code,
+        Text
+    }
+
+    private static SearchInputMode DetectSearchMode(string query)
+    {
+        // Serial / IMEI: números largos (ej. IMEI de 15 dígitos o serial numérico de 10+).
+        if (query.Length >= 10 && query.All(char.IsDigit))
+            return SearchInputMode.Serial;
+
+        // SKU / código de barras: alfanumérico corto sin espacios.
+        if (query.Length <= 20 && !query.Any(char.IsWhiteSpace))
+            return SearchInputMode.Code;
+
+        // Texto parcial: nombre, referencia, marca, atributos.
+        return SearchInputMode.Text;
+    }
+
+    private static string GetSearchModeHint(string query)
+    {
+        var clean = query.Trim();
+        if (clean.Length == 0)
+            return string.Empty;
+
+        return DetectSearchMode(clean) switch
+        {
+            SearchInputMode.Serial =>
+                "Tipo detectado: Serial / IMEI. Se buscará la unidad física exacta (se agrega 1 unidad).",
+            SearchInputMode.Code =>
+                "Tipo detectado: SKU / Código. Se buscará coincidencia exacta y variantes similares.",
+            _ =>
+                "Búsqueda por texto: se buscará por nombre, marca, atributos o código parcial."
+        };
+    }
+
+    private async Task OnBarcodeInputChanged()
+    {
+        _error = null;
+        _scanSuccessMessage = null;
+        _searchPerformed = false;
+
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        _searchCts = new CancellationTokenSource();
+        var ct = _searchCts.Token;
+
+        var query = _barcodeInput?.Trim() ?? string.Empty;
+        if (query.Length == 0)
+        {
+            CloseSearchResults();
+            return;
+        }
+
+        try
+        {
+            // Pequeño debounce para no consultar en cada tecla mientras se escribe texto.
+            await Task.Delay(250, ct);
+            if (ct.IsCancellationRequested)
+                return;
+
+            if (!string.Equals(query, _barcodeInput?.Trim(), StringComparison.Ordinal))
+                return;
+
+            await SearchProductsUnified(query, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            // Otra pulsación canceló esta búsqueda.
+        }
+    }
+
+    private async Task SearchProductsUnified(string query, CancellationToken cancellationToken = default)
+    {
+        if (_warehouseId <= 0 || string.IsNullOrWhiteSpace(query))
+        {
+            CloseSearchResults();
+            return;
+        }
+
+        var mode = DetectSearchMode(query);
+        var results = new List<BarcodeLookupResultDto>();
+
+        // Primero intentamos coincidencia exacta (serial, código de barras o SKU).
+        var exactResult = await _saleService.LookupProductByBarcodeAsync(query, _warehouseId, cancellationToken);
+        if (cancellationToken.IsCancellationRequested)
+            return;
+
+        if (exactResult.IsSuccess && exactResult.Value != null)
+        {
+            results.Add(exactResult.Value);
+        }
+
+        // Para SKU/código y texto parcial mostramos también las variantes que coincidan.
+        if (mode != SearchInputMode.Serial)
+        {
+            var searchResult = await _saleService.SearchProductsForPosAsync(query, null, _warehouseId, 12, cancellationToken);
+            if (cancellationToken.IsCancellationRequested)
+                return;
+
+            if (searchResult.IsSuccess && searchResult.Value != null)
+            {
+                var exactVariantId = exactResult.IsSuccess ? exactResult.Value?.ProductoVarianteId : null;
+                foreach (var item in searchResult.Value)
+                {
+                    if (exactVariantId != null && item.ProductoVarianteId == exactVariantId)
+                        continue;
+                    results.Add(item);
+                }
+            }
+        }
+
+        if (cancellationToken.IsCancellationRequested ||
+            !string.Equals(query, _barcodeInput?.Trim(), StringComparison.Ordinal))
+            return;
+
+        _searchResults = results;
+        _selectedSearchResultIndex = results.Count > 0 ? 0 : -1;
+        _showSearchResults = results.Count > 0;
+        _searchPerformed = true;
+    }
+
+    private void CloseSearchResults()
+    {
+        _showSearchResults = false;
+        _searchResults = new();
+        _selectedSearchResultIndex = -1;
+    }
+
+    private static string FormatAttributes(BarcodeLookupResultDto result)
+    {
+        if (string.IsNullOrWhiteSpace(result.Atributos))
+            return string.Empty;
+
+        var raw = result.Atributos.Trim();
+        if (!raw.StartsWith('{'))
+            return raw;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return raw;
+
+            var pairs = new List<string>();
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                var value = prop.Value.ValueKind == JsonValueKind.String
+                    ? prop.Value.GetString()
+                    : prop.Value.ToString();
+                if (!string.IsNullOrWhiteSpace(value))
+                    pairs.Add($"{prop.Name}: {value}");
+            }
+            return string.Join(" · ", pairs);
+        }
+        catch (JsonException)
+        {
+            return raw;
         }
     }
 
     private async Task ProcessBarcodeScan()
-{
-    if (string.IsNullOrWhiteSpace(_barcodeInput))
-        return;
-    var query = _barcodeInput.Trim();
-    _error = null;
-    _scanSuccessMessage = null;
-    if (_warehouseId <= 0)
     {
-        _error = "Seleccione una bodega antes de escanear.";
-        await PlayAudioError();
-        return;
-    }
+        if (string.IsNullOrWhiteSpace(_barcodeInput))
+            return;
 
-    var resultado = await _saleService.LookupProductByBarcodeAsync(query, _warehouseId, CancellationToken.None);
-
-    if (resultado.IsFailure)
-    {
-        _error = resultado.Error.Message + $" Si el producto está en otra bodega, solicite un traspaso a '{_turnoActivo!.WarehouseName}' antes de venderlo aquí.";
-        await PlayAudioError();
-        _barcodeInput = "";
-        await FocusBarcodeInput();
-        return;
-    }
-
-    var match = resultado.Value;
-    if (match == null)
-    {
-        _error = $"No se encontró ningún producto con el código '{query}'.";
-        await PlayAudioError();
-        _barcodeInput = "";
-        await FocusBarcodeInput();
-        return;
-    }
-    // Si se encontró el producto, verificar stock usando ProductoVarianteId
-    var existingLine = _cart.FirstOrDefault(c => c.ProductoVarianteId == match.ProductoVarianteId);
-    var currentQtyInCart = existingLine?.Quantity ?? 0;
-    if (currentQtyInCart + 1 > match.AvailableStock)
-    {
-        _error = $"Stock insuficiente para '{match.Name}'. Disponible: {match.AvailableStock}, en carrito: {currentQtyInCart}.";
-        await PlayAudioError();
-        _barcodeInput = "";
-        await FocusBarcodeInput();
-        return;
-    }
-    if (existingLine != null)
-    {
-        existingLine.Quantity += 1;
-    }
-    else
-    {
-        _cart.Add(new PosCartLine
-        {
-            ProductoVarianteId = match.ProductoVarianteId ?? 0,
-            ProductName = match.Name,
-            ProductCode = match.Code,
-            SerialOrSku = match.Serial ?? match.SKU,
-            Quantity = 1,
-            UnitPrice = match.PrecioVenta,
-            TaxRate = match.PorcentajeIVA
-        });
-    }
-    _scanSuccessMessage = $"✓ {match.Name} agregado al carrito.";
-    _barcodeInput = "";
-
-    if (_paymentMethod == PaymentMethod.Cash && (_paymentAmount == 0 || _paymentAmount < CartTotal))
-    {
-        _paymentAmount = CartTotal;
-    }
-    await PlayAudioSuccess();
-    await FocusBarcodeInput();
-}
-
-    private void AddProductFromCatalog(BarcodeLookupResultDto prod)
-    {
+        var query = _barcodeInput.Trim();
         _error = null;
         _scanSuccessMessage = null;
 
-        var existing = _cart.FirstOrDefault(c => c.ProductoVarianteId == prod.ProductoVarianteId);
-        var currentQty = existing?.Quantity ?? 0;
-
-        if (currentQty + 1 > prod.AvailableStock)
+        if (_warehouseId <= 0)
         {
-            _error = $"Stock insuficiente para '{prod.Name}'. Disponible: {prod.AvailableStock}.";
+            _error = "Seleccione una bodega antes de escanear.";
+            await PlayAudioError();
             return;
         }
 
-        if (existing != null)
+        _searchCts?.Cancel();
+        var resultado = await _saleService.LookupProductByBarcodeAsync(query, _warehouseId, CancellationToken.None);
+
+        if (resultado.IsFailure)
         {
-            existing.Quantity += 1;
+            _error = resultado.Error.Message + $" Si el producto está en otra bodega, solicite un traspaso a '{_turnoActivo!.WarehouseName}' antes de venderlo aquí.";
+            await PlayAudioError();
+            _barcodeInput = "";
+            CloseSearchResults();
+            await FocusBarcodeInput();
+            return;
+        }
+
+        var match = resultado.Value;
+        if (match == null)
+        {
+            // Si el usuario escribió un nombre o código parcial y presionó Enter
+            // antes de que terminara el debounce, mostramos las coincidencias
+            // en lugar de reportar un error inmediato.
+            if (DetectSearchMode(query) != SearchInputMode.Serial)
+            {
+                var busqueda = await _saleService.SearchProductsForPosAsync(query, null, _warehouseId, 12, CancellationToken.None);
+                if (busqueda.IsSuccess && busqueda.Value != null && busqueda.Value.Any())
+                {
+                    _searchResults = busqueda.Value;
+                    _selectedSearchResultIndex = 0;
+                    _showSearchResults = true;
+                    _searchPerformed = true;
+                    await FocusBarcodeInput();
+                    return;
+                }
+            }
+
+            _error = DetectSearchMode(query) == SearchInputMode.Serial
+                ? $"No se encontró el serial '{query}' disponible en '{_turnoActivo?.WarehouseName}'. Verifique el serial o consulte si está en otra bodega."
+                : $"No se encontró ningún producto con '{query}'. Puede buscar por nombre, SKU o código de barras.";
+            await PlayAudioError();
+            _barcodeInput = "";
+            CloseSearchResults();
+            await FocusBarcodeInput();
+            return;
+        }
+
+        if (match.RequiereSerial && string.IsNullOrWhiteSpace(match.Serial))
+        {
+            _error = $"'{match.Name}' requiere serial/IMEI. Escanee o escriba el serial exacto para agregarlo.";
+            await PlayAudioError();
+            _barcodeInput = "";
+            CloseSearchResults();
+            await FocusBarcodeInput();
+            return;
+        }
+
+        if (!TryAddProductToCart(match, out var cartError))
+        {
+            _error = cartError;
+            await PlayAudioError();
+            _barcodeInput = "";
+            CloseSearchResults();
+            await FocusBarcodeInput();
+            return;
+        }
+
+        _scanSuccessMessage = $"✓ {match.Name} agregado al carrito.";
+        _barcodeInput = "";
+        CloseSearchResults();
+        await PlayAudioSuccess();
+        await FocusBarcodeInput();
+    }
+
+    /// <summary>
+    /// Agrega un producto al carrito respetando si requiere serial y el stock disponible.
+    /// Para productos sin serial suma unidades sueltas; para serializados agrega una línea por serial.
+    /// </summary>
+    private bool TryAddProductToCart(BarcodeLookupResultDto result, out string? errorMessage)
+    {
+        errorMessage = null;
+        var varianteId = result.ProductoVarianteId ?? 0;
+        var serial = string.IsNullOrWhiteSpace(result.Serial) ? null : result.Serial.Trim();
+
+        if (result.RequiereSerial && serial == null)
+        {
+            errorMessage = $"'{result.Name}' requiere número de serial/IMEI. Escanee o escriba el serial exacto en el buscador para agregarlo.";
+            return false;
+        }
+
+        if (serial != null)
+        {
+            if (_cart.Any(l => l.ProductoVarianteId == varianteId && l.SerialOrSku == serial))
+            {
+                errorMessage = $"El serial '{serial}' ya está en el carrito.";
+                return false;
+            }
+
+            if (result.AvailableStock < 1)
+            {
+                errorMessage = $"Stock insuficiente para '{result.Name}'. Disponible: {result.AvailableStock}.";
+                return false;
+            }
+
+            _cart.Add(new PosCartLine
+            {
+                ProductoVarianteId = varianteId,
+                ProductName = result.Name,
+                ProductCode = result.SKU ?? result.CodigoBarras ?? result.Code,
+                SerialOrSku = serial,
+                Quantity = 1,
+                UnitPrice = result.PrecioVenta,
+                TaxRate = result.PorcentajeIVA
+            });
         }
         else
         {
-            _cart.Add(new PosCartLine
+            var existingLine = _cart.FirstOrDefault(c =>
+                c.ProductoVarianteId == varianteId && string.IsNullOrEmpty(c.SerialOrSku));
+            var currentQtyInCart = existingLine?.Quantity ?? 0;
+            if (currentQtyInCart + 1 > result.AvailableStock)
             {
-                ProductoVarianteId = prod.ProductoVarianteId ?? 0,
-                ProductName = prod.Name,
-                ProductCode = prod.Code,
-                SerialOrSku = prod.SKU,
-                Quantity = 1,
-                UnitPrice = prod.PrecioVenta,
-                TaxRate = prod.PorcentajeIVA
-            });
+                errorMessage = $"Stock insuficiente para '{result.Name}'. Disponible: {result.AvailableStock}, en carrito: {currentQtyInCart}.";
+                return false;
+            }
+
+            if (existingLine != null)
+            {
+                existingLine.Quantity += 1;
+            }
+            else
+            {
+                _cart.Add(new PosCartLine
+                {
+                    ProductoVarianteId = varianteId,
+                    ProductName = result.Name,
+                    ProductCode = result.SKU ?? result.CodigoBarras ?? result.Code,
+                    SerialOrSku = null,
+                    Quantity = 1,
+                    UnitPrice = result.PrecioVenta,
+                    TaxRate = result.PorcentajeIVA
+                });
+            }
         }
 
         if (_paymentMethod == PaymentMethod.Cash && (_paymentAmount == 0 || _paymentAmount < CartTotal))
         {
             _paymentAmount = CartTotal;
         }
+
+        return true;
+    }
+
+    private void AddProductFromCatalog(BarcodeLookupResultDto prod)
+    {
+        _error = null;
+        _scanSuccessMessage = null;
+
+        if (!TryAddProductToCart(prod, out var cartError))
+        {
+            _error = cartError;
+            return;
+        }
+
+        _scanSuccessMessage = $"✓ {prod.Name} agregado al carrito.";
     }
 
     private void ClearBarcodeInput()
     {
+        _searchCts?.Cancel();
         _barcodeInput = "";
         _error = null;
+        _searchPerformed = false;
+        CloseSearchResults();
     }
 
     private void ClearCart()
@@ -384,6 +661,41 @@ public partial class CrearVenta
         line.Quantity++;
         if (_paymentMethod == PaymentMethod.Cash)
             _paymentAmount = CartTotal;
+    }
+
+
+
+    private async Task SelectSearchResult(BarcodeLookupResultDto result)
+    {
+        _error = null;
+        _scanSuccessMessage = null;
+
+        if (!TryAddProductToCart(result, out var cartError))
+        {
+            _error = cartError;
+            await PlayAudioError();
+
+            // Si el producto requiere serial y se buscó por nombre/SKU,
+            // limpiamos el campo para que el usuario pueda escanear el serial.
+            if (result.RequiereSerial && string.IsNullOrWhiteSpace(result.Serial))
+            {
+                _searchCts?.Cancel();
+                _barcodeInput = "";
+                _searchPerformed = false;
+                CloseSearchResults();
+                await FocusBarcodeInput();
+            }
+
+            return;
+        }
+
+        _scanSuccessMessage = $"✓ {result.Name} agregado al carrito.";
+        _searchCts?.Cancel();
+        _barcodeInput = "";
+        _searchPerformed = false;
+        CloseSearchResults();
+        await PlayAudioSuccess();
+        await FocusBarcodeInput();
     }
 
     private void RemoveLine(PosCartLine line)

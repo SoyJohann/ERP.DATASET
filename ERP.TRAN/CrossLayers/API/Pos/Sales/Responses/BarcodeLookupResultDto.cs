@@ -16,5 +16,7 @@ public sealed record BarcodeLookupResultDto(
     int AvailableStock,
     string? ImagenUrl,
     string UnidadMedida,
-    List<CategoriaDetailDto>? Categorias
+    List<CategoriaDetailDto>? Categorias,
+    bool RequiereSerial = false,
+    string? Atributos = null
 );

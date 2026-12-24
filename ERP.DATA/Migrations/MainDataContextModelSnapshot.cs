@@ -61,7 +61,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Parametros", (string)null);
+                    b.ToTable("Parametros");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Payments.SalePayment", b =>
@@ -87,7 +87,14 @@ namespace ERP.DATA.Migrations
                     b.Property<int>("CreatedBy")
                         .HasColumnType("integer");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsInitial")
                         .HasColumnType("boolean");
 
                     b.Property<int>("Method")
@@ -98,6 +105,9 @@ namespace ERP.DATA.Migrations
 
                     b.Property<DateTime>("PaidAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("PosShiftId")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Reference")
                         .HasColumnType("text");
@@ -113,7 +123,11 @@ namespace ERP.DATA.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SaleId");
+                    b.HasIndex("PosShiftId");
+
+                    b.HasIndex("SaleId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_SalePayments_SaleId_IdempotencyKey");
 
                     b.ToTable("SalePayments", (string)null);
                 });
@@ -227,7 +241,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("ProductoVarianteId");
 
-                    b.ToTable("DetalleOrdenCompra", (string)null);
+                    b.ToTable("DetalleOrdenCompra");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Compras.OrdenCompra", b =>
@@ -275,7 +289,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("ProveedorId");
 
-                    b.ToTable("OrdenesDeCompra", (string)null);
+                    b.ToTable("OrdenesDeCompra");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Compras.OrdenCompraObservaciones", b =>
@@ -306,7 +320,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("OrdenCompraId");
 
-                    b.ToTable("OrdenCompraObservaciones", (string)null);
+                    b.ToTable("OrdenCompraObservaciones");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Compras.Recepciones.DetalleRecepcionCompra", b =>
@@ -341,7 +355,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("RecepcionCompraId");
 
-                    b.ToTable("DetallesRecepcion", (string)null);
+                    b.ToTable("DetallesRecepcion");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Compras.Recepciones.RecepcionCompra", b =>
@@ -389,7 +403,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("OrdenCompraId");
 
-                    b.ToTable("RecepcionesDeCompra", (string)null);
+                    b.ToTable("RecepcionesDeCompra");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventario.ProductsInventory.Category", b =>
@@ -428,7 +442,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Category", (string)null);
+                    b.ToTable("Category");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.AuditoriasInventary.Audit", b =>
@@ -511,7 +525,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("WarehouseId");
 
-                    b.ToTable("Audit", (string)null);
+                    b.ToTable("Audit");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.AuditoriasInventary.AuditCategory", b =>
@@ -549,7 +563,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("CategoryId");
 
-                    b.ToTable("AuditCategory", (string)null);
+                    b.ToTable("AuditCategory");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.AuditoriasInventary.UnidadProductoAuditada", b =>
@@ -642,7 +656,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("ProductoVarianteId");
 
-                    b.ToTable("UnitProductAudits", (string)null);
+                    b.ToTable("UnitProductAudits");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory.Marca", b =>
@@ -683,7 +697,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Marca", (string)null);
+                    b.ToTable("Marca");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory.ProductoBase", b =>
@@ -804,7 +818,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("ProveedorId");
 
-                    b.ToTable("ProductoBase", (string)null);
+                    b.ToTable("ProductoBase");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory.ProductoBaseCategory", b =>
@@ -827,7 +841,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("ProductoBaseId");
 
-                    b.ToTable("ProductoBaseCategories", (string)null);
+                    b.ToTable("ProductoBaseCategories");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory.ProductoProveedor", b =>
@@ -877,7 +891,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("ProveedorId");
 
-                    b.ToTable("ProductoProveedor", (string)null);
+                    b.ToTable("ProductoProveedor");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory.ProductoVariante", b =>
@@ -929,7 +943,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("ProductoBaseId");
 
-                    b.ToTable("ProductoVariantes", (string)null);
+                    b.ToTable("ProductoVariantes");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory.Proveedor", b =>
@@ -973,7 +987,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Proveedor", (string)null);
+                    b.ToTable("Proveedor");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory.UnidadProducto", b =>
@@ -1074,7 +1088,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Store", (string)null);
+                    b.ToTable("Store");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.UnitProducts.UnitProductMovement", b =>
@@ -1113,7 +1127,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("UnidadProductoId");
 
-                    b.ToTable("UnitProductMovements", (string)null);
+                    b.ToTable("UnitProductMovements");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.WarehouseInventory.Movement", b =>
@@ -1209,7 +1223,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("WarehouseId");
 
-                    b.ToTable("Movements", (string)null);
+                    b.ToTable("Movements");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.WarehouseInventory.MovementConsumption", b =>
@@ -1309,7 +1323,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("StoreId");
 
-                    b.ToTable("Warehouse", (string)null);
+                    b.ToTable("Warehouse");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.WarehouseInventory.WarehouseStock", b =>
@@ -1411,7 +1425,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("OrdenCompraId");
 
-                    b.ToTable("QualityReviews", (string)null);
+                    b.ToTable("QualityReviews");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.QualityReviews.QualityReviewDetail", b =>
@@ -1446,7 +1460,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("QualityReviewId");
 
-                    b.ToTable("QualityReviewDetails", (string)null);
+                    b.ToTable("QualityReviewDetails");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Sales.DocumentoElectronico", b =>
@@ -1555,6 +1569,9 @@ namespace ERP.DATA.Migrations
                     b.Property<decimal>("CashAdditions")
                         .HasColumnType("numeric");
 
+                    b.Property<decimal>("CashCollections")
+                        .HasColumnType("numeric");
+
                     b.Property<decimal>("CashSales")
                         .HasColumnType("numeric");
 
@@ -1606,6 +1623,12 @@ namespace ERP.DATA.Migrations
                     b.Property<int>("UpdatedBy")
                         .HasColumnType("integer");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CajeroId");
@@ -1655,7 +1678,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("PosShiftId");
 
-                    b.ToTable("PosShiftMovements", (string)null);
+                    b.ToTable("PosShiftMovements");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Sales.PosTerminal", b =>
@@ -1720,7 +1743,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("WarehouseId");
 
-                    b.ToTable("PosTerminals", (string)null);
+                    b.ToTable("PosTerminals");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Sales.Sale", b =>
@@ -1778,8 +1801,8 @@ namespace ERP.DATA.Migrations
 
                     b.Property<string>("SaleNumber")
                         .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)");
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
@@ -1801,6 +1824,12 @@ namespace ERP.DATA.Migrations
 
                     b.Property<int>("UpdatedBy")
                         .HasColumnType("integer");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.Property<int>("WarehouseId")
                         .HasColumnType("integer");
@@ -1998,7 +2027,7 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("StoreId");
 
-                    b.ToTable("Usuarios", (string)null);
+                    b.ToTable("Usuarios");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Traceability.UsuarioStore", b =>
@@ -2024,16 +2053,23 @@ namespace ERP.DATA.Migrations
 
                     b.HasIndex("UsuarioId");
 
-                    b.ToTable("UsuarioStores", (string)null);
+                    b.ToTable("UsuarioStores");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Payments.SalePayment", b =>
                 {
+                    b.HasOne("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Sales.PosShift", "PosShift")
+                        .WithMany()
+                        .HasForeignKey("PosShiftId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Sales.Sale", "Sale")
                         .WithMany("Payments")
                         .HasForeignKey("SaleId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("PosShift");
 
                     b.Navigation("Sale");
                 });

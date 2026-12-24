@@ -33,6 +33,7 @@ public sealed class CreateProductoRequest : BaseCreateRequest, IValidatableReque
     public string? Tags { get; set; }
     public ProductoBaseStatus Estado { get; set; } = ProductoBaseStatus.Active;
     public bool HasVariantes { get; set; }
+    public bool RequiereSerial { get; set; }
     public bool EsPerecedero { get; set; }
     public DateTime? FechaCaducidad { get; set; }
     public List<CreateProductoVarianteRequest>? Variantes { get; set; }

@@ -1,4 +1,5 @@
-﻿using ERP.TRAN.CrossLayers.API.Inventario.ProductoVariante.Request;
+﻿using ERP.TRAN.CrossLayers.API.Inventario.ProductoVariante.Enums;
+using ERP.TRAN.CrossLayers.API.Inventario.ProductoVariante.Request;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory;
 using Microsoft.EntityFrameworkCore;
 
@@ -62,6 +63,7 @@ public partial class ProductVariantService
             {
                 ProductoBaseId = request.ProductoId,
                 SKU = request.CodigoVariante.Trim().ToUpper(),
+                Status = ProductoVarianteStatus.Active,
                 CodigoBarras = request.CodigoBarras,
                 Atributos = request.Atributos,
                 PrecioVenta = request.PrecioVenta,

@@ -26,17 +26,26 @@ public partial class ProductoBaseManager
                 .ThenInclude(v => v.Stocks)
             .AsQueryable();
 
-        // 1. Filtro por búsqueda
-        // Busca por Nombre, Código, Categoría, Marca o Proveedor.
+        // 1. Filtro por búsqueda unificada (sin distinguir mayúsculas):
+        // nombre, código base, descripción, categoría, marca, proveedor,
+        // SKU/código de barras/atributos de variantes y seriales de unidades físicas.
         if (!string.IsNullOrWhiteSpace(searchTerm))
         {
+            var term = searchTerm.Trim().ToLower();
+
             query = query.Where(p =>
-                p.Name.Contains(searchTerm) ||
-                p.Code.Contains(searchTerm) ||
-                p.Categorias.Any(s => s.Category.Name.Contains(searchTerm)) ||
-                p.Marca.Nombre.Contains(searchTerm) ||
-                p.Proveedores.Any(pp =>
-                    pp.Proveedor.Name.Contains(searchTerm))
+                p.Name.ToLower().Contains(term) ||
+                p.Code.ToLower().Contains(term) ||
+                (p.Description != null && p.Description.ToLower().Contains(term)) ||
+                p.Categorias.Any(s => s.Category.Name.ToLower().Contains(term)) ||
+                (p.Marca != null && p.Marca.Nombre.ToLower().Contains(term)) ||
+                p.Proveedores.Any(pp => pp.Proveedor.Name.ToLower().Contains(term)) ||
+                p.Variantes.Any(v =>
+                    v.SKU.ToLower().Contains(term) ||
+                    (v.CodigoBarras != null && v.CodigoBarras.ToLower().Contains(term)) ||
+                    (v.Atributos != null && v.Atributos.ToLower().Contains(term)) ||
+                    v.UnidadesFisicas.Any(u => u.SerialNumber.ToLower().Contains(term))
+                )
             );
         }
         
@@ -71,11 +80,20 @@ public partial class ProductoBaseManager
                     .Sum(s => s.StockMinimo));
         }
 
-        // 4. Proyección a DTO
+        // 4. Filtro por estado del producto
+        if (!string.IsNullOrWhiteSpace(request.StatusFilter) &&
+            int.TryParse(request.StatusFilter, out var statusValue) &&
+            Enum.IsDefined(typeof(ProductoBaseStatus), statusValue))
+        {
+            var status = (ProductoBaseStatus)statusValue;
+            query = query.Where(p => p.BaseStatus == status);
+        }
+
+        // 5. Proyección a DTO
         var dtoQuery = query.Select(p => new ProductoSummaryDto(
             p.Id,
-            p.Name,
             p.Code,
+            p.Name,
             p.Description,
             p.PrecioVenta,
             p.CostoUnitario,
@@ -115,7 +133,9 @@ public partial class ProductoBaseManager
                     v.CodigoBarras,
                     v.IsActive
                 )).ToList()
-                : new List<ProductoVarianteDetailDto>()
+                : new List<ProductoVarianteDetailDto>(),
+            p.BaseStatus,
+            p.RequiereSerial
         ));
 
         // 5. Paginación

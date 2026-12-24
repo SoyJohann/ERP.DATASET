@@ -69,14 +69,13 @@ public partial class ReportesService
                     var transf = pagos.Where(p => p.Method is PaymentMethod.BankTransfer or PaymentMethod.Nequi).Sum(p => p.Amount);
                     var credito = g.Sum(s =>
                     {
-                        if (!s.Payments.Any(p => p.Method == PaymentMethod.Credit))
-                            return 0m;
-
-                        var abonos = s.Payments
+                        // El crédito es lo no recaudado de la venta (pago inicial + abonos),
+                        // sin depender de que exista una fila de pago con Method = Credit.
+                        var recaudado = s.Payments
                             .Where(p => p.Method != PaymentMethod.Credit)
                             .Sum(p => p.Amount);
 
-                        return Math.Max(0m, s.Total - abonos);
+                        return Math.Max(0m, s.Total - recaudado);
                     });
 
                     return new CajaMasVendedoraItemDto(

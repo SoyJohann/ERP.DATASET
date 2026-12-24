@@ -9,8 +9,18 @@ namespace ERP.DATA.Services.CajaService;
 
 public partial class CajaManager
 {
-    public async Task<PosShiftDetailDto> CierreCaja(CloseShiftRequest request, CancellationToken cancellationToken)
+    public Task<PosShiftDetailDto> CierreCaja(CloseShiftRequest request, CancellationToken cancellationToken)
+        => CierreCaja(request, closedByUserId: null, cancellationToken);
+
+    /// <summary>
+    /// Cierra y arqueea un turno. <paramref name="closedByUserId"/> permite que un
+    /// cajero distinto al dueño del turno lo cierre (por ejemplo, al día siguiente).
+    /// </summary>
+    public async Task<PosShiftDetailDto> CierreCaja(CloseShiftRequest request, int? closedByUserId, CancellationToken cancellationToken)
     {
+        if (!request.ParametersAreValid(out var validationErrors))
+            throw new InvalidOperationException(validationErrors);
+
         await using var tx = await _context.Database.BeginTransactionAsync(cancellationToken);
 
         // Bloquear la fila del turno para que no se cuele una venta concurrente
@@ -84,18 +94,47 @@ public partial class CajaManager
             .ToListAsync(cancellationToken);
 
         // 5. Aplicar cálculos financieros al objeto en memoria (turno sigue rastreado)
-        turno.TotalExpectedCash = turno.InitialCash + turno.CashSales + totalIncomes - totalExpenses;
+        turno.TotalExpectedCash = turno.InitialCash + turno.CashSales + turno.CashCollections + totalIncomes - totalExpenses;
         turno.ActualCash = request.ActualCash;
         turno.Difference = request.ActualCash - turno.TotalExpectedCash;
 
-        // 6. Actualizar estado y fecha
+        // 6. Actualizar estado, fecha y auditoría del cierre. Si el turno lo cierra
+        //    un usuario distinto al cajero original, queda registrado en las notas.
         turno.Status = PosShiftStatus.Closed;
         turno.ClosedAt = closedAt;
-        turno.Notes = request.Notes;
+        turno.UpdatedAt = closedAt;
+        turno.UpdatedBy = closedByUserId ?? turno.CajeroId;
+
+        var notasCierre = request.Notes;
+        if (closedByUserId.HasValue && closedByUserId.Value != turno.CajeroId)
+        {
+            var closerName = await _context.Usuarios
+                .Where(u => u.Id == closedByUserId.Value)
+                .Select(u => (u.PrimerNombre + " " + u.PrimerAPellido).Trim())
+                .FirstOrDefaultAsync(cancellationToken) ?? $"Usuario #{closedByUserId.Value}";
+
+            var notaCierre = $"Cierre realizado por {closerName} (usuario #{closedByUserId.Value}) " +
+                             $"el {closedAt.ToLocalTime():dd/MM/yyyy HH:mm}.";
+            notasCierre = string.IsNullOrWhiteSpace(notasCierre)
+                ? notaCierre
+                : $"{notasCierre}\n{notaCierre}";
+        }
+
+        turno.Notes = notasCierre;
 
         // 7. Guardar cambios y confirmar la transacción (turno ya está rastreado)
-        await _context.SaveChangesAsync(cancellationToken);
-        await tx.CommitAsync(cancellationToken);
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+            await tx.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            _context.ChangeTracker.Clear();
+            throw new InvalidOperationException(
+                "El turno fue modificado por otra operación mientras se cerraba. Reintente el cierre de caja.");
+        }
 
         // 8. Ensamblar el DTO final combinando lo calculado + lo proyectado
         return new PosShiftDetailDto(

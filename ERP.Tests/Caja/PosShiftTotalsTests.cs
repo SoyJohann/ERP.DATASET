@@ -15,11 +15,11 @@ public class PosShiftTotalsTests
     [Fact]
     public void SplitSale_MapsPaymentMethodsToShiftBuckets()
     {
-        Assert.Equal((100m, 0m, 0m, 0m), PosShiftTotals.SplitSale(PaymentMethod.Cash, 100m, 119m));
-        Assert.Equal((0m, 100m, 0m, 0m), PosShiftTotals.SplitSale(PaymentMethod.DebitCard, 100m, 119m));
-        Assert.Equal((0m, 100m, 0m, 0m), PosShiftTotals.SplitSale(PaymentMethod.CreditCard, 100m, 119m));
-        Assert.Equal((0m, 0m, 100m, 0m), PosShiftTotals.SplitSale(PaymentMethod.BankTransfer, 100m, 119m));
-        Assert.Equal((0m, 0m, 100m, 0m), PosShiftTotals.SplitSale(PaymentMethod.Nequi, 100m, 119m));
+        Assert.Equal((100m, 0m, 0m, 19m), PosShiftTotals.SplitSale(PaymentMethod.Cash, 100m, 119m));
+        Assert.Equal((0m, 100m, 0m, 19m), PosShiftTotals.SplitSale(PaymentMethod.DebitCard, 100m, 119m));
+        Assert.Equal((0m, 100m, 0m, 19m), PosShiftTotals.SplitSale(PaymentMethod.CreditCard, 100m, 119m));
+        Assert.Equal((0m, 0m, 100m, 19m), PosShiftTotals.SplitSale(PaymentMethod.BankTransfer, 100m, 119m));
+        Assert.Equal((0m, 0m, 100m, 19m), PosShiftTotals.SplitSale(PaymentMethod.Nequi, 100m, 119m));
         Assert.Equal((0m, 0m, 0m, 119m), PosShiftTotals.SplitSale(PaymentMethod.Credit, 0m, 119m));
     }
 
@@ -277,6 +277,7 @@ public class PosShiftTotalsTests
             {
                 new SalePayment
                 {
+                    IsInitial = true,
                     Amount = paymentAmount,
                     Method = method,
                     PaidAt = createdAt,
