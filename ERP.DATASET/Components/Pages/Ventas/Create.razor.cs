@@ -1,12 +1,10 @@
 using System.Security.Claims;
 using System.Text.Json;
 using ERP.DATA.Services.InventarioService.CategoriaService;
-using ERP.DATA.Services.InventarioService.WarehouseService;
 using ERP.DATA.Services.VentasService.ClientService;
 using ERP.DATA.Services.VentasService.SaleService;
 using ERP.TRAN.CrossLayers.API.Inventario.Categoria.Requests;
 using ERP.TRAN.CrossLayers.API.Inventario.Categoria.Responses;
-using ERP.TRAN.CrossLayers.API.Inventario.Warehouse.Requests;
 using ERP.TRAN.CrossLayers.API.Inventario.Bodega.Responses;
 using ERP.TRAN.CrossLayers.API.Pos.Clients.Enums;
 using ERP.TRAN.CrossLayers.API.Pos.Clients.Requests;
@@ -23,7 +21,7 @@ using ERP.TRAN.CrossLayers.API.Pos.Terminals.Responses;
 
 namespace ERP.DATASET.Components.Pages.Ventas;
 
-public partial class CrearVenta
+public partial class Create
 {
     [Inject] private CajaManager CajaManager { get; set; } = null!;
     [Inject] private UserManager UserManager { get; set; } = null!;
@@ -39,7 +37,7 @@ public partial class CrearVenta
     private List<WarehouseSummaryDto> _bodegas = [];
     private List<CategoriaDetailDto> _categorias = [];
     private List<BarcodeLookupResultDto> _catalogProducts = [];
-    private readonly List<PosCartLine> _cart = [];
+    private readonly List<PosCartLineForm> _cart = [];
 
     private int _clientId;
     private int _warehouseId;
@@ -83,6 +81,13 @@ public partial class CrearVenta
 
     private bool _showReceiptModal = false;
     private SaleDetailDto? _completedSale;
+
+    // Captura de serial para productos serializados agregados sin serial (catálogo/SKU/nombre)
+    private bool _showSerialModal = false;
+    private BarcodeLookupResultDto? _pendingSerialProduct;
+    private string? _serialCaptureInput;
+    private string? _serialCaptureError;
+    private bool _validatingSerial = false;
 
     private ClientSummaryDto? SelectedClient => _clientes.FirstOrDefault(c => c.Id == _clientId);
 
@@ -503,6 +508,22 @@ public partial class CrearVenta
             return;
         }
 
+        if (match.AvailableStock <= 0)
+        {
+            _error = $"{match.Name}: no hay unidades disponibles en esta bodega (revise bloqueos por auditoría o stock).";
+            await PlayAudioError();
+            _barcodeInput = "";
+            CloseSearchResults();
+            await FocusBarcodeInput();
+            return;
+        }
+
+        if (match.RequiereSerial && string.IsNullOrWhiteSpace(match.Serial))
+        {
+            await OpenSerialCaptureModalAsync(match);
+            return;
+        }
+
         if (!TryAddProductToCart(match, out var cartError))
         {
             _error = cartError;
@@ -522,11 +543,10 @@ public partial class CrearVenta
 
     /// <summary>
     /// Agrega un producto al carrito respetando si requiere serial y el stock disponible.
-    /// - Serial escaneado: agrega esa unidad física (se permite aumentar cantidad y el
-    ///   sistema completa las restantes por FIFO).
-    /// - Serializado sin serial (búsqueda por SKU/nombre/catálogo): agrega una línea
-    ///   "FIFO automático" que el backend asigna a las unidades más antiguas disponibles.
-    /// - Sin serial: suma unidades sueltas.
+    /// - Producto serializado: siempre requiere un serial capturado. La línea guarda ese
+    ///   serial como primera unidad; si se aumenta la cantidad, el backend completa las
+    ///   restantes por FIFO automático.
+    /// - Producto sin serial: suma unidades sueltas.
     /// </summary>
     private bool TryAddProductToCart(BarcodeLookupResultDto result, out string? errorMessage)
     {
@@ -534,9 +554,16 @@ public partial class CrearVenta
         var varianteId = result.ProductoVarianteId ?? 0;
         var serial = string.IsNullOrWhiteSpace(result.Serial) ? null : result.Serial.Trim();
 
+        if (result.RequiereSerial && serial == null)
+        {
+            errorMessage = $"Debe capturar o escanear el serial de '{result.Name}'.";
+            return false;
+        }
+
         if (serial != null)
         {
-            if (_cart.Any(l => l.ProductoVarianteId == varianteId && l.SerialOrSku == serial))
+            if (_cart.Any(l => l.ProductoVarianteId == varianteId &&
+                               string.Equals(l.SerialNumber, serial, StringComparison.OrdinalIgnoreCase)))
             {
                 errorMessage = $"El serial '{serial}' ya está en el carrito.";
                 return false;
@@ -551,12 +578,12 @@ public partial class CrearVenta
                 return false;
             }
 
-            _cart.Add(new PosCartLine
+            _cart.Add(new PosCartLineForm
             {
                 ProductoVarianteId = varianteId,
                 ProductName = result.Name,
                 ProductCode = result.SKU ?? result.CodigoBarras ?? result.Code,
-                SerialOrSku = serial,
+                SerialNumber = serial,
                 RequiereSerial = result.RequiereSerial,
                 Quantity = 1,
                 UnitPrice = result.PrecioVenta,
@@ -566,7 +593,7 @@ public partial class CrearVenta
         else
         {
             var existingLine = _cart.FirstOrDefault(c =>
-                c.ProductoVarianteId == varianteId && string.IsNullOrEmpty(c.SerialOrSku));
+                c.ProductoVarianteId == varianteId && string.IsNullOrEmpty(c.SerialNumber));
             var totalEnCarrito = _cart
                 .Where(l => l.ProductoVarianteId == varianteId)
                 .Sum(l => l.Quantity);
@@ -583,12 +610,12 @@ public partial class CrearVenta
             }
             else
             {
-                _cart.Add(new PosCartLine
+                _cart.Add(new PosCartLineForm
                 {
                     ProductoVarianteId = varianteId,
                     ProductName = result.Name,
                     ProductCode = result.SKU ?? result.CodigoBarras ?? result.Code,
-                    SerialOrSku = null,
+                    SerialNumber = null,
                     RequiereSerial = result.RequiereSerial,
                     Quantity = 1,
                     UnitPrice = result.PrecioVenta,
@@ -605,10 +632,22 @@ public partial class CrearVenta
         return true;
     }
 
-    private void AddProductFromCatalog(BarcodeLookupResultDto prod)
+    private async Task AddProductFromCatalog(BarcodeLookupResultDto prod)
     {
         _error = null;
         _scanSuccessMessage = null;
+
+        if (prod.AvailableStock <= 0)
+        {
+            _error = $"{prod.Name}: no hay unidades disponibles en esta bodega (revise bloqueos por auditoría o stock).";
+            return;
+        }
+
+        if (prod.RequiereSerial && string.IsNullOrWhiteSpace(prod.Serial))
+        {
+            await OpenSerialCaptureModalAsync(prod);
+            return;
+        }
 
         if (!TryAddProductToCart(prod, out var cartError))
         {
@@ -617,6 +656,119 @@ public partial class CrearVenta
         }
 
         _scanSuccessMessage = $"✓ {prod.Name} agregado al carrito.";
+    }
+
+    private async Task OpenSerialCaptureModalAsync(BarcodeLookupResultDto product)
+    {
+        _searchCts?.Cancel();
+        _barcodeInput = "";
+        _searchPerformed = false;
+        CloseSearchResults();
+
+        _error = null;
+        _scanSuccessMessage = null;
+        _pendingSerialProduct = product;
+        _serialCaptureInput = "";
+        _serialCaptureError = null;
+        _validatingSerial = false;
+        _showSerialModal = true;
+
+        StateHasChanged();
+        await Task.Yield();
+        await FocusSerialInput();
+    }
+
+    private async Task CloseSerialCaptureModal()
+    {
+        _showSerialModal = false;
+        _pendingSerialProduct = null;
+        _serialCaptureInput = null;
+        _serialCaptureError = null;
+        _validatingSerial = false;
+        await FocusBarcodeInput();
+    }
+
+    private async Task HandleSerialModalKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await ConfirmSerialCapture();
+        else if (e.Key == "Escape")
+            await CloseSerialCaptureModal();
+    }
+
+    private async Task ConfirmSerialCapture()
+    {
+        if (_validatingSerial || _pendingSerialProduct == null)
+            return;
+
+        _serialCaptureError = null;
+        var serial = _serialCaptureInput?.Trim();
+        if (string.IsNullOrWhiteSpace(serial))
+        {
+            _serialCaptureError = "Escanee o escriba el serial/IMEI del producto.";
+            await FocusSerialInput();
+            return;
+        }
+
+        var varianteId = _pendingSerialProduct.ProductoVarianteId ?? 0;
+        if (_cart.Any(l => l.ProductoVarianteId == varianteId &&
+                           string.Equals(l.SerialNumber, serial, StringComparison.OrdinalIgnoreCase)))
+        {
+            _serialCaptureError = $"El serial '{serial}' ya está en el carrito.";
+            await FocusSerialInput();
+            return;
+        }
+
+        _validatingSerial = true;
+        try
+        {
+            var resultado = await _saleService.LookupProductByBarcodeAsync(serial, _warehouseId, CancellationToken.None);
+            if (resultado.IsFailure)
+            {
+                _serialCaptureError = resultado.Error.Message;
+                return;
+            }
+
+            var match = resultado.Value;
+            if (match == null || string.IsNullOrWhiteSpace(match.Serial))
+            {
+                _serialCaptureError = $"No se encontró el serial '{serial}' en la bodega actual.";
+                return;
+            }
+
+            if (match.ProductoVarianteId != varianteId)
+            {
+                _serialCaptureError = $"El serial '{serial}' pertenece a '{match.Name}', no al producto seleccionado.";
+                return;
+            }
+
+            if (!TryAddProductToCart(match, out var cartError))
+            {
+                _serialCaptureError = cartError;
+                return;
+            }
+
+            _showSerialModal = false;
+            _pendingSerialProduct = null;
+            _serialCaptureInput = null;
+            _serialCaptureError = null;
+            _scanSuccessMessage = $"✓ {match.Name} agregado al carrito (Serial: {match.Serial}).";
+            await PlayAudioSuccess();
+            await FocusBarcodeInput();
+        }
+        finally
+        {
+            _validatingSerial = false;
+        }
+    }
+
+    private async Task FocusSerialInput()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("erpPos.focusInput", "serial-capture-input");
+        }
+        catch {}
     }
 
     private void ClearBarcodeInput()
@@ -635,14 +787,14 @@ public partial class CrearVenta
         _error = null;
     }
 
-    private void DecrementLine(PosCartLine line)
+    private void DecrementLine(PosCartLineForm line)
     {
         line.Quantity = Math.Max(1, line.Quantity - 1);
         if (_paymentMethod == PaymentMethod.Cash && _paymentAmount > CartTotal)
             _paymentAmount = CartTotal;
     }
 
-    private async Task IncrementLine(PosCartLine line)
+    private async Task IncrementLine(PosCartLineForm line)
     {
         _error = null;
         // Se ajustó para consultar stock por variante si el servicio lo soporta o manteniendo el método de validación
@@ -669,22 +821,23 @@ public partial class CrearVenta
         _error = null;
         _scanSuccessMessage = null;
 
+        if (result.AvailableStock <= 0)
+        {
+            _error = $"{result.Name}: no hay unidades disponibles en esta bodega (revise bloqueos por auditoría o stock).";
+            await PlayAudioError();
+            return;
+        }
+
+        if (result.RequiereSerial && string.IsNullOrWhiteSpace(result.Serial))
+        {
+            await OpenSerialCaptureModalAsync(result);
+            return;
+        }
+
         if (!TryAddProductToCart(result, out var cartError))
         {
             _error = cartError;
             await PlayAudioError();
-
-            // Si el producto requiere serial y se buscó por nombre/SKU,
-            // limpiamos el campo para que el usuario pueda escanear el serial.
-            if (result.RequiereSerial && string.IsNullOrWhiteSpace(result.Serial))
-            {
-                _searchCts?.Cancel();
-                _barcodeInput = "";
-                _searchPerformed = false;
-                CloseSearchResults();
-                await FocusBarcodeInput();
-            }
-
             return;
         }
 
@@ -697,7 +850,7 @@ public partial class CrearVenta
         await FocusBarcodeInput();
     }
 
-    private void RemoveLine(PosCartLine line)
+    private void RemoveLine(PosCartLineForm line)
     {
         _cart.Remove(line);
         if (_paymentMethod == PaymentMethod.Cash && _paymentAmount > CartTotal)
@@ -778,6 +931,10 @@ public partial class CrearVenta
 
     private async Task ConfirmarVenta()
     {
+        // Evita doble envío (doble clic o doble F9) mientras la venta se está procesando.
+        if (_saving)
+            return;
+
         if (!_cart.Any())
         {
             _error = "Agregue al menos un producto a la venta.";
@@ -813,6 +970,14 @@ public partial class CrearVenta
             return;
         }
 
+        var lineaSinSerial = _cart.FirstOrDefault(l => l.RequiereSerial && string.IsNullOrWhiteSpace(l.SerialNumber));
+        if (lineaSinSerial != null)
+        {
+            _error = $"Capture el serial de '{lineaSinSerial.ProductName}' antes de confirmar la venta.";
+            await PlayAudioError();
+            return;
+        }
+
         _saving = true;
         _error = null;
 
@@ -836,7 +1001,7 @@ public partial class CrearVenta
                     Quantity = c.Quantity,
                     UnitPrice = c.UnitPrice,
                     TaxRate = c.TaxRate,
-                    SerialNumber = c.SerialOrSku
+                    SerialNumber = string.IsNullOrWhiteSpace(c.SerialNumber) ? null : c.SerialNumber.Trim()
                 }).ToList()
             };
 
@@ -912,21 +1077,5 @@ public partial class CrearVenta
             }
             catch {}
         }
-    }
-
-    private sealed class PosCartLine
-    {
-        public int ProductoVarianteId { get; set; }
-        public string ProductName { get; set; } = "";
-        public string ProductCode { get; set; } = "";
-        public string? SerialOrSku { get; set; }
-        public bool RequiereSerial { get; set; }
-        public int Quantity { get; set; }
-        public decimal UnitPrice { get; set; }
-        public decimal TaxRate { get; set; }
-        
-        public decimal Subtotal => UnitPrice * Quantity;
-        public decimal TaxAmount => Math.Round(Subtotal * TaxRate, 2);
-        public decimal LineTotal => Subtotal + TaxAmount;
     }
 }

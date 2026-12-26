@@ -21,7 +21,9 @@ public partial class SaleService
         if (!request.ParametersAreValid(out var errors))
             throw new InvalidOperationException(errors);
 
-        var query = context.Sales.AsNoTracking().AsQueryable();
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var query = db.Sales.AsNoTracking().AsQueryable();
 
         if (request.WarehouseId is > 0)
         {

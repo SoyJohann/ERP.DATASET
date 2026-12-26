@@ -270,12 +270,33 @@ internal static class StockHelper
         int warehouseId,
         CancellationToken cancellationToken)
     {
-        return await context.WarehouseStock
+        var stockBodega = await context.WarehouseStock
+            .AsNoTracking()
             .Where(s =>
                 s.WarehouseId == warehouseId &&
                 s.ProductoVarianteId == productoVarianteId)
             .Select(s => s.CurrentStock)
             .FirstOrDefaultAsync(cancellationToken);
+
+        var hayUnidadesFisicas = await context.UnidadesProductos
+            .AsNoTracking()
+            .AnyAsync(u => u.BodegaId == warehouseId &&
+                           u.ProductoVarianteId == productoVarianteId,
+                cancellationToken);
+
+        if (!hayUnidadesFisicas)
+            return stockBodega;
+
+        var unidadesDisponibles = await context.UnidadesProductos
+            .AsNoTracking()
+            .CountAsync(u => u.BodegaId == warehouseId &&
+                             u.ProductoVarianteId == productoVarianteId &&
+                             u.Status == UnidadProductoStatus.Available,
+                cancellationToken);
+
+        // WarehouseStock conserva el stock aunque la unidad esté bloqueada por auditoría.
+        // El mínimo evita ofrecer unidades no disponibles y respeta descuentos previos.
+        return Math.Min(stockBodega, unidadesDisponibles);
     }
 
     // Contraparte de DeductInventoryAsync.

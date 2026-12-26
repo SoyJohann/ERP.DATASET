@@ -2,12 +2,11 @@ using ERP.DATA.Services.VentasService.Payments;
 using ERP.TRAN.CrossLayers.API.Pos.Payments.Responses;
 using Microsoft.AspNetCore.Components;
 
-namespace ERP.DATASET.Components.Pages.Ventas;
+namespace ERP.DATASET.Components.Pages.Cartera;
 
 public partial class CarteraDashboard
 {
     [Inject] private PaymentsService PaymentsService { get; set; } = null!;
-
     private bool _loading = true;
     private bool _onlyOpen = true;
     private string _search = string.Empty;

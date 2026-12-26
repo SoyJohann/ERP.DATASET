@@ -56,7 +56,7 @@ public sealed class ErpTestSession : IAsyncDisposable
         Ordenes = new OrdenesDeCompraManager(db, NullLogger<OrdenesDeCompraManager>.Instance, Users);
         Recepciones = new RecepcionCompraManager(db, NullLogger<RecepcionCompraManager>.Instance, Users);
         Calidad = new ControlCalidadManager(db, NullLogger<ControlCalidadManager>.Instance, Movimientos, Users);
-        Ventas = new SaleService(NullLogger<SaleService>.Instance, db);
+        Ventas = new SaleService(NullLogger<SaleService>.Instance, PostgresTestDatabase.CreateContextFactory());
         Pagos = new PaymentsService(db, NullLogger<PaymentsService>.Instance);
         Caja = new CajaManager(db, NullLogger<CajaManager>.Instance, Users);
         Proveedores = new SupplierService(NullLogger<SupplierService>.Instance, db, Users);

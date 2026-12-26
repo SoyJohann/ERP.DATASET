@@ -46,6 +46,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <AdditionalFiles Include="Components\Pages\Cartera\CarteraDashboard.razor" />
     <AdditionalFiles Include="Components\Pages\Stores\Update.razor" />
   </ItemGroup>
 

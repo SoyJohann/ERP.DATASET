@@ -38,6 +38,17 @@ public static class PostgresTestDatabase
         return new MainDataContext(options);
     }
 
+    public static IDbContextFactory<MainDataContext> CreateContextFactory()
+        => new TestContextFactory();
+
+    private sealed class TestContextFactory : IDbContextFactory<MainDataContext>
+    {
+        public MainDataContext CreateDbContext() => CreateContext();
+
+        public Task<MainDataContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(CreateContext());
+    }
+
     /// <summary>
     /// Deja la base de pruebas vacía (conservando el esquema y el historial de migraciones).
     /// </summary>

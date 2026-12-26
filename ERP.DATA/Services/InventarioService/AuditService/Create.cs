@@ -70,7 +70,9 @@ public partial class AuditoriaService
         if (!productsToAudit.Any())
         {
             throw new InvalidOperationException(
-                "No se encontraron unidades para auditar con los filtros especificados.");
+                "No se encontraron unidades disponibles para auditar en la bodega seleccionada. " +
+                "Solo se incluyen unidades disponibles (o separadas, si se solicitó) de esa bodega; " +
+                "se excluyen vendidas, transferidas, bloqueadas, perdidas o en auditoría.");
         }
 
         // Validación explícita: cualquier unidad sin ProductoVariante asociada

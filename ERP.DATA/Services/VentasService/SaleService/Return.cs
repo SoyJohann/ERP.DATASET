@@ -27,7 +27,9 @@ public partial class SaleService
         if (string.IsNullOrWhiteSpace(motivo))
             return Result<SaleDetailDto>.Failure(new Error("Sale.InvalidReason", "El motivo de anulación es obligatorio."));
 
-        var sale = await context.Sales
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var sale = await db.Sales
             .Include(s => s.Client)
             .Include(s => s.Warehouse)
             .Include(s => s.Payments)
@@ -45,14 +47,14 @@ public partial class SaleService
 
         return await Result<SaleDetailDto>.TryAsync(async () =>
         {
-            await using var tx = await context.Database.BeginTransactionAsync(cancellationToken);
+            await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
 
             // Cantidades ya devueltas antes de esta anulación, para no devolver
             // inventario ni dinero dos veces por la misma línea.
             var lineIds = sale.Lines.Select(l => l.Id).ToList();
             var returnedByLine = lineIds.Count == 0
                 ? new Dictionary<int, int>()
-                : await context.SaleReturns
+                : await db.SaleReturns
                     .Where(r => r.SaleLineItemId.HasValue && lineIds.Contains(r.SaleLineItemId.Value))
                     .GroupBy(r => r.SaleLineItemId!.Value)
                     .Select(g => new { LineId = g.Key, Quantity = g.Sum(r => r.Quantity) })
@@ -68,7 +70,7 @@ public partial class SaleService
                     continue;
 
                 await StockHelper.ReturnInventoryAsync(
-                    context,
+                    db,
                     sale.WarehouseId,
                     line.ProductoVarianteId,
                     line.UnidadProductoId,
@@ -78,7 +80,7 @@ public partial class SaleService
                     sale.Id,
                     cancellationToken);
 
-                context.SaleReturns.Add(new SaleReturn
+                db.SaleReturns.Add(new SaleReturn
                 {
                     SaleId = sale.Id,
                     SaleLineItemId = line.Id,
@@ -104,19 +106,19 @@ public partial class SaleService
             // Las devoluciones parciales anteriores ya ajustaron el turno cuando ocurrieron.
             if (remainingRefund > 0m)
             {
-                var shiftToAdjust = await PosShiftTotals.FindShiftToAdjustAsync(context, sale, createdBy, cancellationToken);
+                var shiftToAdjust = await PosShiftTotals.FindShiftToAdjustAsync(db, sale, createdBy, cancellationToken);
                 if (shiftToAdjust is not null)
                 {
-                    await PosShiftTotals.SubtractRefundAsync(context, shiftToAdjust.Id, sale, remainingRefund, cancellationToken);
+                    await PosShiftTotals.SubtractRefundAsync(db, shiftToAdjust.Id, sale, remainingRefund, cancellationToken);
                 }
             }
 
             // Encolar nota crédito si la venta tiene factura validada ante la DIAN.
-            var tieneFacturaValidada = await context.DocumentosElectronicos
+            var tieneFacturaValidada = await db.DocumentosElectronicos
                 .AnyAsync(d => d.VentaId == sale.Id && d.Tipo == TipoDocumentoElectronico.Factura && d.Estado == EstadoDocumentoElectronico.Validado, cancellationToken);
             if (tieneFacturaValidada)
             {
-                context.DocumentosElectronicos.Add(new DocumentoElectronico
+                db.DocumentosElectronicos.Add(new DocumentoElectronico
                 {
                     VentaId = sale.Id,
                     Tipo = TipoDocumentoElectronico.NotaCredito,
@@ -128,7 +130,7 @@ public partial class SaleService
                 });
             }
 
-            await context.SaveChangesAsync(cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
             await tx.CommitAsync(cancellationToken);
 
             var dto = await GetByIdAsync(sale.Id, cancellationToken);
@@ -161,7 +163,9 @@ public partial class SaleService
         if (string.IsNullOrWhiteSpace(motivo))
             return Result<SaleDetailDto>.Failure(new Error("Sale.InvalidReason", "El motivo de devolución es obligatorio."));
 
-        var sale = await context.Sales
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var sale = await db.Sales
             .Include(s => s.Client)
             .Include(s => s.Warehouse)
             .Include(s => s.Payments)
@@ -182,7 +186,7 @@ public partial class SaleService
             return Result<SaleDetailDto>.Failure(new Error("Sale.LineNotFound", "Línea de venta no encontrada."));
 
         // Cantidad ya devuelta para esta línea.
-        var yaDevuelto = await context.SaleReturns
+        var yaDevuelto = await db.SaleReturns
             .Where(r => r.SaleLineItemId == lineId)
             .SumAsync(r => (int?)r.Quantity, cancellationToken) ?? 0;
 
@@ -199,7 +203,7 @@ public partial class SaleService
 
             if (!string.IsNullOrWhiteSpace(serialNumber))
             {
-                var unidad = await context.UnidadesProductos
+                var unidad = await db.UnidadesProductos
                     .FirstOrDefaultAsync(u => u.SerialNumber == serialNumber.Trim() &&
                                              u.ProductoVarianteId == line.ProductoVarianteId &&
                                              u.BodegaId == sale.WarehouseId, cancellationToken);
@@ -214,10 +218,10 @@ public partial class SaleService
 
         return await Result<SaleDetailDto>.TryAsync(async () =>
         {
-            await using var tx = await context.Database.BeginTransactionAsync(cancellationToken);
+            await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
 
             await StockHelper.ReturnInventoryAsync(
-                context,
+                db,
                 sale.WarehouseId,
                 line.ProductoVarianteId,
                 unidadId,
@@ -227,7 +231,7 @@ public partial class SaleService
                 sale.Id,
                 cancellationToken);
 
-            context.SaleReturns.Add(new SaleReturn
+            db.SaleReturns.Add(new SaleReturn
             {
                 SaleId = sale.Id,
                 SaleLineItemId = line.Id,
@@ -242,11 +246,11 @@ public partial class SaleService
             });
 
             // Encolar nota crédito si la venta tiene factura validada ante la DIAN.
-            var tieneFacturaValidada2 = await context.DocumentosElectronicos
+            var tieneFacturaValidada2 = await db.DocumentosElectronicos
                 .AnyAsync(d => d.VentaId == sale.Id && d.Tipo == TipoDocumentoElectronico.Factura && d.Estado == EstadoDocumentoElectronico.Validado, cancellationToken);
             if (tieneFacturaValidada2)
             {
-                context.DocumentosElectronicos.Add(new DocumentoElectronico
+                db.DocumentosElectronicos.Add(new DocumentoElectronico
                 {
                     VentaId = sale.Id,
                     Tipo = TipoDocumentoElectronico.NotaCredito,
@@ -263,14 +267,14 @@ public partial class SaleService
             var refundAmount = PosShiftTotals.CalculateRefundAmount(line.LineTotal, line.Quantity, quantity);
             if (refundAmount > 0m)
             {
-                var shiftToAdjust = await PosShiftTotals.FindShiftToAdjustAsync(context, sale, createdBy, cancellationToken);
+                var shiftToAdjust = await PosShiftTotals.FindShiftToAdjustAsync(db, sale, createdBy, cancellationToken);
                 if (shiftToAdjust is not null)
                 {
-                    await PosShiftTotals.SubtractRefundAsync(context, shiftToAdjust.Id, sale, refundAmount, cancellationToken);
+                    await PosShiftTotals.SubtractRefundAsync(db, shiftToAdjust.Id, sale, refundAmount, cancellationToken);
                 }
             }
 
-            await context.SaveChangesAsync(cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
             await tx.CommitAsync(cancellationToken);
 
             var dto = await GetByIdAsync(sale.Id, cancellationToken);
@@ -284,7 +288,8 @@ public partial class SaleService
     /// <summary>Lista el historial de anulaciones/devoluciones de una venta.</summary>
     public async Task<List<SaleReturn>> ListReturnsAsync(int saleId, CancellationToken cancellationToken = default)
     {
-        return await context.SaleReturns
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+        return await db.SaleReturns
             .AsNoTracking()
             .Where(r => r.SaleId == saleId)
             .OrderByDescending(r => r.CreatedAt)

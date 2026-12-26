@@ -2,6 +2,7 @@ using ERP.TRAN.CrossLayers.API.Base.ResultPattern;
 using ERP.TRAN.CrossLayers.API.Inventario.Audit.Enums;
 using ERP.TRAN.CrossLayers.API.Inventario.UnidadProducto.Enums;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.AuditoriasInventary;
+using ERP.TRAN.CrossLayers.Core.Utilities.Base.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERP.DATA.Services.InventarioService.AuditService;
@@ -77,6 +78,34 @@ public partial class AuditoriaService
                     // Ya está bloqueada por otro proceso de auditoría en curso (no esta).
                     return Result.Failure(new Error("Audit.AlreadyLocked",
                         $"La unidad '{code}' ya está bloqueada por otro proceso de auditoría en curso."));
+                }
+
+                // Una unidad vendida, transferida o no disponible no puede agregarse a
+                // la auditoría como sobrante: al cerrar se crearía/reingresaría una unidad
+                // que ya no pertenece al inventario vendible de esta bodega.
+                if (unidadProducto.Status == UnidadProductoStatus.Sold)
+                {
+                    return Result.Failure(new Error("Audit.UnitSold",
+                        $"La unidad '{code}' ya fue vendida y no puede agregarse a la auditoría."));
+                }
+
+                if (unidadProducto.Status == UnidadProductoStatus.Transferred)
+                {
+                    return Result.Failure(new Error("Audit.UnitInTransfer",
+                        $"La unidad '{code}' está en traspaso entre bodegas y no puede agregarse a la auditoría hasta completarlo."));
+                }
+
+                if (unidadProducto.Status != UnidadProductoStatus.Available)
+                {
+                    return Result.Failure(new Error("Audit.UnitNotAvailable",
+                        $"La unidad '{code}' no está disponible para auditoría (estado: {unidadProducto.Status.GetDisplayName()})."));
+                }
+
+                var auditWarehouseId = audit.WarehouseId ?? 0;
+                if (unidadProducto.BodegaId != auditWarehouseId)
+                {
+                    return Result.Failure(new Error("Audit.WrongWarehouse",
+                        $"La unidad '{code}' pertenece a otra bodega y no puede agregarse a esta auditoría."));
                 }
 
                 var unexpectedUnit = new UnidadProductoAuditada

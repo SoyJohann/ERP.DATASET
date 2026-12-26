@@ -69,17 +69,26 @@ public partial class AuditoriaService
             var faltantes = unitAudits.Where(u => u.Status == UnitProductAuditStatus.NotFound).ToList();
             var sobrantes = unitAudits.Where(u => u.Status == UnitProductAuditStatus.ExcessProduct).ToList();
 
-            // 3. Liberar unidades bloqueadas: recuperan su estado original o pasan a Lost si no se encontraron
+            // 3. Liberar unidades bloqueadas: las no encontradas siempre quedan como
+            // pérdida (aunque otro flujo las haya marcado vendidas); las encontradas
+            // recuperan su estado original.
             foreach (var physicalUnit in physicalUnits)
             {
+                var auditLine = unitAudits.FirstOrDefault(a =>
+                    a.UnitProductId == physicalUnit.Id &&
+                    a.Status != UnitProductAuditStatus.ExcessProduct);
+
+                if (auditLine?.Status == UnitProductAuditStatus.NotFound)
+                {
+                    physicalUnit.Status = UnidadProductoStatus.Lost;
+                    physicalUnit.UpdatedAt = DateTime.UtcNow;
+                    physicalUnit.UpdatedBy = request._CloserAuth0Id;
+                    continue;
+                }
+
                 if (physicalUnit.Status != UnidadProductoStatus.InAuditLock) continue;
 
-                var auditLine = unitAudits.FirstOrDefault(a => a.UnitProductId == physicalUnit.Id);
-
-                physicalUnit.Status = auditLine?.Status == UnitProductAuditStatus.NotFound
-                    ? UnidadProductoStatus.Lost
-                    : auditLine?.OriginalUnitStatus ?? UnidadProductoStatus.Available;
-
+                physicalUnit.Status = auditLine?.OriginalUnitStatus ?? UnidadProductoStatus.Available;
                 physicalUnit.UpdatedAt = DateTime.UtcNow;
                 physicalUnit.UpdatedBy = request._CloserAuth0Id;
             }
@@ -149,12 +158,31 @@ public partial class AuditoriaService
                 }
             }
 
-            // 5. Sobrantes: crear la unidad física, sumar stock y dejar constancia del
-            // movimiento de entrada. Igual que en faltantes, el movimiento se crea por
-            // variante porque ProductoVarianteId es obligatorio.
-            if (sobrantes.Count > 0)
+            // 5. Sobrantes: los que corresponden a una unidad física ya existente
+            // (escaneo de una unidad fuera del plan) solo se contabilizan; no se
+            // duplica la unidad ni se vuelve a sumar stock. Solo los sobrantes
+            // nuevos crean la unidad física, suman stock y registran movimiento de entrada.
+            var sobranteUnitIds = sobrantes
+                .Where(d => d.UnitProductId > 0)
+                .Select(d => d.UnitProductId)
+                .Distinct()
+                .ToList();
+
+            var sobrantesConUnidadExistente = sobranteUnitIds.Count == 0
+                ? new HashSet<int>()
+                : (await _context.UnidadesProductos
+                    .AsNoTracking()
+                    .Where(u => sobranteUnitIds.Contains(u.Id))
+                    .Select(u => u.Id)
+                    .ToListAsync(cancellationToken)).ToHashSet();
+
+            var sobrantesNuevos = sobrantes
+                .Where(d => d.UnitProductId <= 0 || !sobrantesConUnidadExistente.Contains(d.UnitProductId))
+                .ToList();
+
+            if (sobrantesNuevos.Count > 0)
             {
-                var variantIdsSobrantes = sobrantes.Select(d => d.ProductoVarianteId).Distinct().ToList();
+                var variantIdsSobrantes = sobrantesNuevos.Select(d => d.ProductoVarianteId).Distinct().ToList();
                 var stockSobrantes = await _context.WarehouseStock
                     .Where(s => s.WarehouseId == bodegaAuditoriaId &&
                                 variantIdsSobrantes.Contains(s.ProductoVarianteId))
@@ -162,7 +190,7 @@ public partial class AuditoriaService
 
                 var movimientosEntrada = new Dictionary<int, Movement>();
 
-                foreach (var grupo in sobrantes.GroupBy(d => d.ProductoVarianteId))
+                foreach (var grupo in sobrantesNuevos.GroupBy(d => d.ProductoVarianteId))
                 {
                     var movimientoEntrada = new Movement
                     {
@@ -181,7 +209,7 @@ public partial class AuditoriaService
                     movimientosEntrada[grupo.Key] = movimientoEntrada;
                 }
 
-                foreach (var detalle in sobrantes)
+                foreach (var detalle in sobrantesNuevos)
                 {
                     var nuevaUnidad = new UnidadProducto
                     {

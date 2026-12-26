@@ -13,10 +13,6 @@ public sealed class CreateSaleRequest : BaseCreateRequest
     public string? Notes { get; set; }
     public decimal PaymentAmount { get; set; }
 
-    public string? Serial { get; set; }
-
-    public int? UnidadProductoId { get; set; }
-
     public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.Cash;
     public decimal? CashReceived { get; set; }
 

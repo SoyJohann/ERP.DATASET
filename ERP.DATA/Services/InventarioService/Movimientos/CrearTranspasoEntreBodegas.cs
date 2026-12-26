@@ -1,4 +1,5 @@
 ﻿using ERP.TRAN.CrossLayers.API.Base.ResultPattern;
+using ERP.TRAN.CrossLayers.API.Inventario.Audit.Enums;
 using ERP.TRAN.CrossLayers.API.Inventario.Movimientos.Enums;
 using ERP.TRAN.CrossLayers.API.Inventario.Movimientos.Request;
 using ERP.TRAN.CrossLayers.API.Inventario.UnidadProducto.Enums;
@@ -96,6 +97,32 @@ public partial class MovimientosManager
             return Result.Failure(Error.NotFound("Product.NotFound", "Uno o más productos no existen."));
         }
 
+        // Un traspaso durante una auditoría en progreso movería unidades que aún
+        // están dentro del inventario auditado (o agregaría unidades no planificadas
+        // a la bodega destino), dejando el conteo inconsistente. Se bloquea hasta
+        // que la auditoría se cierre o se rechace.
+        if (esTransferencia)
+        {
+            var destinationWarehouseId = request.DestinationWarehouseId!.Value;
+            var existeAuditoriaActiva = await context.Audit
+                .AsNoTracking()
+                .AnyAsync(
+                    a => (a.WarehouseId == request.OriginWarehouseId ||
+                          a.WarehouseId == destinationWarehouseId) &&
+                         (a.Status == AuditStatus.Pendiente || a.Status == AuditStatus.InProgress),
+                    cancellationToken);
+
+            if (existeAuditoriaActiva)
+            {
+                return Result.Failure(
+                    Error.Validation(
+                        "Warehouse.AuditInProgress",
+                        "No se puede realizar un traspaso mientras haya una auditoría en progreso en la bodega de origen o destino."
+                    )
+                );
+            }
+        }
+
         if (productos.Any(x => x.BodegaId != request.OriginWarehouseId))
         {
             return Result.Failure(
@@ -109,10 +136,13 @@ public partial class MovimientosManager
         if (request.TipoMovimiento != TipoMovimiento.Entrada &&
             productos.Any(x => x.Status != UnidadProductoStatus.Available))
         {
+            var bloqueadosPorAuditoria = productos.Any(x => x.Status == UnidadProductoStatus.InAuditLock);
             return Result.Failure(
                 Error.Validation(
                     "Product.InvalidStatus",
-                    "Uno o más productos no están disponibles para este movimiento."
+                    bloqueadosPorAuditoria
+                        ? "Uno o más productos están bloqueados por una auditoría en progreso."
+                        : "Uno o más productos no están disponibles para este movimiento."
                 )
             );
         }

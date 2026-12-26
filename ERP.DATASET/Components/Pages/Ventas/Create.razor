@@ -75,7 +75,7 @@
                     <p class="text-slate-500 mt-1">
                         Escanee o escriba el serial exacto. Aplica a productos con etiqueta
                         <span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 border border-blue-200 font-semibold">Serial</span>.
-                        También puede agregarlo por nombre/SKU y subir la cantidad: el sistema completa las unidades restantes por
+                        Si agrega el producto por nombre/SKU se solicitará capturar su serial; al subir la cantidad, el sistema completa las restantes por
                         <strong>FIFO automático</strong>.
                     </p>
                 </div>
@@ -226,7 +226,7 @@
                                                         }
                                                         else if (result.RequiereSerial && string.IsNullOrWhiteSpace(result.Serial))
                                                         {
-                                                            <div class="text-[9px] text-blue-600 font-semibold mt-0.5">Agregar (FIFO auto)</div>
+                                                            <div class="text-[9px] text-blue-600 font-semibold mt-0.5">Capturar serial</div>
                                                         }
                                                         else
                                                         {
@@ -289,7 +289,7 @@
                                         <div class="text-[10px] text-slate-400 font-mono">SKU: @(prod.SKU ?? prod.Code)</div>
                                         @if (prod.RequiereSerial)
                                         {
-                                            <span class="inline-block mt-1 text-[9px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 border border-blue-200 font-semibold">Serial · FIFO auto</span>
+                                            <span class="inline-block mt-1 text-[9px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 border border-blue-200 font-semibold">Serial · captura</span>
                                         }
                                     </div>
                                     <div class="flex items-center justify-between mt-2 pt-1 border-t border-slate-200/60">
@@ -352,13 +352,17 @@
                                                 <div class="font-semibold text-slate-900 text-xs">@line.ProductName</div>
                                                 <div class="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5 font-mono">
                                                     <span>@line.ProductCode</span>
-                                                    @if (!string.IsNullOrEmpty(line.SerialOrSku))
+                                                    @if (!string.IsNullOrEmpty(line.SerialNumber))
                                                     {
-                                                        <span class="text-blue-700 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">SN: @line.SerialOrSku</span>
+                                                        <span class="text-blue-700 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">SN: @line.SerialNumber</span>
+                                                        @if (line.RequiereSerial && line.Quantity > 1)
+                                                        {
+                                                            <span class="text-indigo-700 bg-indigo-50 px-1.5 py-0.2 rounded border border-indigo-200">Restantes: FIFO automático</span>
+                                                        }
                                                     }
                                                     else if (line.RequiereSerial)
                                                     {
-                                                        <span class="text-indigo-700 bg-indigo-50 px-1.5 py-0.2 rounded border border-indigo-200">FIFO automático</span>
+                                                        <span class="text-rose-700 bg-rose-50 px-1.5 py-0.2 rounded border border-rose-200">Falta serial</span>
                                                     }
                                                 </div>
                                             </td>
@@ -594,6 +598,84 @@
                     </div>
                     <button type="button" class="w-full mt-3 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-lg transition-colors" @onclick="CreateAndSelectClient">
                         Guardar y Seleccionar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- MODAL CAPTURA DE SERIAL (PRODUCTOS SERIALIZADOS) -->
+@if (_showSerialModal && _pendingSerialProduct != null)
+{
+    <div class="fixed inset-0 bg-slate-900/40 backdrop-blur-2xs z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full overflow-hidden">
+            <div class="p-4 border-b border-slate-200 flex items-center justify-between">
+                <h3 class="font-bold text-sm text-slate-800 flex items-center gap-2">
+                    <i class="bi bi-upc-scan text-blue-600"></i> Capturar serial / IMEI
+                </h3>
+                <button type="button" class="text-slate-400 hover:text-slate-600 text-lg" @onclick="CloseSerialCaptureModal" title="Cerrar">&times;</button>
+            </div>
+
+            <div class="p-4 space-y-3">
+                <div class="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="font-bold text-slate-900 text-sm truncate">@_pendingSerialProduct.Name</div>
+                            <div class="text-[11px] text-slate-500 font-mono mt-0.5">
+                                SKU: @(_pendingSerialProduct.SKU ?? _pendingSerialProduct.Code) · Stock: @_pendingSerialProduct.AvailableStock
+                            </div>
+                        </div>
+                        <span class="text-[9px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 border border-blue-200 font-semibold flex-shrink-0">Requiere serial</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-2">
+                        Escanee o escriba el serial/IMEI de la unidad. Si aumenta la cantidad en el carrito,
+                        el sistema completará las unidades restantes por <strong>FIFO automático</strong>.
+                    </p>
+                </div>
+
+                <div>
+                    <label for="serial-capture-input" class="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-1.5">
+                        Serial / IMEI *
+                    </label>
+                    <input id="serial-capture-input"
+                           type="text"
+                           class="w-full px-3 py-2.5 bg-white border-2 border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 rounded-xl text-slate-900 font-mono text-sm placeholder-slate-400 focus:outline-none transition-all"
+                           placeholder="Escanee o escriba el serial..."
+                           autocomplete="off"
+                           disabled="@_validatingSerial"
+                           @bind="_serialCaptureInput"
+                           @bind:event="oninput"
+                           @onkeydown="HandleSerialModalKeyDown" />
+                </div>
+
+                @if (!string.IsNullOrEmpty(_serialCaptureError))
+                {
+                    <div class="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 text-[11px] rounded-lg flex items-start gap-2">
+                        <i class="bi bi-exclamation-triangle-fill text-rose-600 mt-0.5"></i>
+                        <span class="font-medium">@_serialCaptureError</span>
+                    </div>
+                }
+
+                <div class="flex gap-2 pt-1">
+                    <button type="button" class="flex-1 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs transition-colors"
+                            disabled="@_validatingSerial"
+                            @onclick="CloseSerialCaptureModal">
+                        Cancelar
+                    </button>
+                    <button type="button" class="flex-1 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+                            disabled="@_validatingSerial"
+                            @onclick="ConfirmSerialCapture">
+                        @if (_validatingSerial)
+                        {
+                            <span class="inline-block animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent"></span>
+                            <span>Validando...</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-check2-circle"></i>
+                            <span>Agregar con serial</span>
+                        }
                     </button>
                 </div>
             </div>

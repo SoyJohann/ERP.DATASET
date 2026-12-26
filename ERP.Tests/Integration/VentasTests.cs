@@ -1,11 +1,18 @@
+using ERP.DATA.Repositories;
+using ERP.DATA.Services.VentasService.SaleService;
+using ERP.TRAN.CrossLayers.API.Inventario.Audit.Enums;
+using ERP.TRAN.CrossLayers.API.Inventario.Audit.Request;
+using ERP.TRAN.CrossLayers.API.Inventario.Auditorias.Enums;
 using ERP.TRAN.CrossLayers.API.Inventario.UnidadProducto.Enums;
 using ERP.TRAN.CrossLayers.API.Pos.Payments.Enums;
 using ERP.TRAN.CrossLayers.API.Pos.Sales.Enums;
 using ERP.TRAN.CrossLayers.API.Pos.Sales.Requests;
 using ERP.TRAN.CrossLayers.API.Pos.Shifts.Enums;
 using ERP.TRAN.CrossLayers.API.Pos.Shifts.Requests;
+using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Sales;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace ERP.Tests.Integration;
@@ -137,6 +144,65 @@ public class VentasTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task DosVentasConsecutivas_EnElMismoContexto_NoFallanPorConcurrencia()
+    {
+        await using var sesion = ErpTestSession.Create(Ids.Cashier1Id);
+        var shiftId = await AbrirTurnoAsync(sesion, 100_000m);
+
+        var turno = await sesion.Caja.GetActiveShiftForUserAsync(Ids.Cashier1Id);
+        Assert.NotNull(turno);
+        var catalogo = await sesion.Ventas.SearchProductsForPosAsync(null, null, Ids.WarehouseId, 50);
+        Assert.True(catalogo.IsSuccess, catalogo.Error?.Message);
+        var lookup = await sesion.Ventas.LookupProductByBarcodeAsync(Ids.SerialNumbers[0], Ids.WarehouseId);
+        Assert.True(lookup.IsSuccess, lookup.Error?.Message);
+        var disponible = await sesion.Ventas.GetAvailableStockAsync(Ids.SerialVariantId, Ids.WarehouseId);
+        Assert.Equal(5, disponible);
+
+        var primera = await sesion.Ventas.CreateAsync(VentaEfectivo(shiftId, Ids.SerialNumbers[0]));
+        Assert.True(primera.IsSuccess, primera.Error.Message);
+
+        catalogo = await sesion.Ventas.SearchProductsForPosAsync(null, null, Ids.WarehouseId, 50);
+        Assert.True(catalogo.IsSuccess, catalogo.Error?.Message);
+        lookup = await sesion.Ventas.LookupProductByBarcodeAsync(Ids.SerialNumbers[1], Ids.WarehouseId);
+        Assert.True(lookup.IsSuccess, lookup.Error?.Message);
+        disponible = await sesion.Ventas.GetAvailableStockAsync(Ids.SerialVariantId, Ids.WarehouseId);
+        Assert.Equal(4, disponible);
+
+        var segunda = await sesion.Ventas.CreateAsync(VentaEfectivo(shiftId, Ids.SerialNumbers[1]));
+        Assert.True(segunda.IsSuccess, segunda.Error.Message);
+
+        Assert.Equal(3, await StockAsync(sesion, Ids.SerialVariantId));
+    }
+
+    [Fact]
+    public async Task Venta_ConContextoCompartidoConEntidadObsoleta_UsaContextoAisladoYVende()
+    {
+        await using var sesion = ErpTestSession.Create(Ids.Cashier1Id);
+        var shiftId = await AbrirTurnoAsync(sesion, 100_000m);
+
+        // Simula el DbContext scoped del circuito con una unidad ya rastreada
+        // cuyo RowVersion queda obsoleto tras otra operación.
+        var unidadRastreada = await sesion.Db.UnidadesProductos
+            .SingleAsync(u => u.SerialNumber == Ids.SerialNumbers[0]);
+
+        await using (var otroContexto = PostgresTestDatabase.CreateContext())
+        {
+            await otroContexto.Database.ExecuteSqlInterpolatedAsync(
+                $"""UPDATE "UnidadesProductos" SET "UbicacionFisica" = 'Rack Actualizado' WHERE "Id" = {unidadRastreada.Id}""");
+        }
+
+        var ventasConFactory = new SaleService(
+            NullLogger<SaleService>.Instance,
+            PostgresTestDatabase.CreateContextFactory());
+
+        var venta = await ventasConFactory.CreateAsync(VentaEfectivo(shiftId, Ids.SerialNumbers[0]));
+
+        Assert.True(venta.IsSuccess, venta.Error.Message);
+        Assert.Equal(1, venta.Value.Lines.Count);
+        Assert.Equal(Ids.SerialNumbers[0], venta.Value.Lines[0].SerialNumber);
+    }
+
+    [Fact]
     public async Task VentaSerializada_SinSerialYCantidadMayorAUno_AsignaUnidadesMasAntiguasFIFO()
     {
         await using var sesion = ErpTestSession.Create(Ids.Cashier1Id);
@@ -235,6 +301,150 @@ public class VentasTests : IntegrationTestBase
 
         Assert.True(venta.IsFailure);
         Assert.Contains("Disponible: 5", venta.Error.Message);
+        Assert.Equal(5, await StockAsync(sesion, Ids.SerialVariantId));
+    }
+
+    [Fact]
+    public async Task VentaPorSku_ConUnidadesNoSerializadasBloqueadasPorAuditoria_EsRechazadaYNoDescuentaStock()
+    {
+        await using var sesion = ErpTestSession.Create(Ids.Cashier1Id);
+        var shiftId = await AbrirTurnoAsync(sesion, 100_000m);
+
+        // La variante simple del seed no trae unidades físicas; se crean para poder
+        // bloquearlas con una auditoría real (como ocurre con inventario recibido).
+        sesion.Db.UnidadesProductos.AddRange(
+            new UnidadProducto
+            {
+                ProductoVarianteId = Ids.SimpleVariantId,
+                BodegaId = Ids.WarehouseId,
+                SerialNumber = $"SIMPLE-AUD-{Guid.NewGuid():N}",
+                Status = UnidadProductoStatus.Available,
+                CreatedBy = Ids.AdminId,
+                CreatedAt = DateTime.UtcNow
+            },
+            new UnidadProducto
+            {
+                ProductoVarianteId = Ids.SimpleVariantId,
+                BodegaId = Ids.WarehouseId,
+                SerialNumber = $"SIMPLE-AUD-{Guid.NewGuid():N}",
+                Status = UnidadProductoStatus.Available,
+                CreatedBy = Ids.AdminId,
+                CreatedAt = DateTime.UtcNow.AddSeconds(1)
+            });
+        await sesion.Db.SaveChangesAsync();
+
+        await using (var admin = ErpTestSession.Create(Ids.AdminId))
+        {
+            await admin.Auditorias.CreateAudit(new CreateAuditRequest
+            {
+                StartDate = DateTime.UtcNow,
+                Type = AuditType.General,
+                WarehouseId = Ids.WarehouseId,
+                ProductId = Ids.SimpleProductBaseId,
+                ResponsibleId = Ids.AdminId,
+                SupervisorId = Ids.AdminId,
+                Observations = "Auditoría de prueba",
+                IncludeReservedUnits = false,
+                _CreatorAuth0Id = Ids.AdminId
+            }, CancellationToken.None);
+        }
+
+        var sku = (await sesion.Db.ProductoVariantes
+            .AsNoTracking()
+            .SingleAsync(v => v.Id == Ids.SimpleVariantId)).SKU!;
+
+        // El lookup por SKU debe distinguir y verificar el bloqueo de auditoría.
+        var lookup = await sesion.Ventas.LookupProductByBarcodeAsync(sku, Ids.WarehouseId);
+        Assert.True(lookup.IsFailure);
+        Assert.Contains("auditor", lookup.Error.Message, StringComparison.OrdinalIgnoreCase);
+
+        var disponible = await sesion.Ventas.GetAvailableStockAsync(Ids.SimpleVariantId, Ids.WarehouseId);
+        Assert.Equal(0, disponible);
+
+        var catalogo = await sesion.Ventas.SearchProductsForPosAsync(null, null, Ids.WarehouseId, 50);
+        Assert.True(catalogo.IsSuccess, catalogo.Error?.Message);
+        var item = Assert.Single(catalogo.Value!, p => p.ProductoVarianteId == Ids.SimpleVariantId);
+        Assert.Equal(0, item.AvailableStock);
+
+        var stockAntes = await StockAsync(sesion, Ids.SimpleVariantId);
+        var request = new CreateSaleRequest
+        {
+            ClientId = Ids.ClientId,
+            WarehouseId = Ids.WarehouseId,
+            StoreId = Ids.StoreId,
+            PosTerminalId = Ids.TerminalId,
+            PosShiftId = shiftId,
+            PaymentMethod = PaymentMethod.Cash,
+            PaymentAmount = 20_000m,
+            CashReceived = 20_000m,
+            _CreatorAuth0Id = Ids.Cashier1Id,
+            Lines =
+            [
+                new SaleLineRequest
+                {
+                    ProductoVarianteId = Ids.SimpleVariantId,
+                    SerialNumber = null,
+                    Quantity = 1,
+                    UnitPrice = 20_000m,
+                    TaxRate = 0m
+                }
+            ]
+        };
+
+        var venta = await sesion.Ventas.CreateAsync(request);
+
+        Assert.True(venta.IsFailure);
+        Assert.Contains("auditor", venta.Error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(stockAntes, await StockAsync(sesion, Ids.SimpleVariantId));
+    }
+
+    [Fact]
+    public async Task LookupYVentaPorSku_ConSerialesBloqueadosPorAuditoria_EsRechazada()
+    {
+        await using var sesion = ErpTestSession.Create(Ids.Cashier1Id);
+        var shiftId = await AbrirTurnoAsync(sesion, 100_000m);
+
+        await using (var admin = ErpTestSession.Create(Ids.AdminId))
+        {
+            await admin.Auditorias.CreateAudit(new CreateAuditRequest
+            {
+                StartDate = DateTime.UtcNow,
+                Type = AuditType.General,
+                WarehouseId = Ids.WarehouseId,
+                ProductId = Ids.SerialProductBaseId,
+                ResponsibleId = Ids.AdminId,
+                SupervisorId = Ids.AdminId,
+                Observations = "Auditoría de prueba",
+                IncludeReservedUnits = false,
+                _CreatorAuth0Id = Ids.AdminId
+            }, CancellationToken.None);
+        }
+
+        var sku = (await sesion.Db.ProductoVariantes
+            .AsNoTracking()
+            .SingleAsync(v => v.Id == Ids.SerialVariantId)).SKU!;
+
+        var lookupPorSku = await sesion.Ventas.LookupProductByBarcodeAsync(sku, Ids.WarehouseId);
+        Assert.True(lookupPorSku.IsFailure);
+        Assert.Contains("auditor", lookupPorSku.Error.Message, StringComparison.OrdinalIgnoreCase);
+
+        var lookupPorSerial = await sesion.Ventas.LookupProductByBarcodeAsync(
+            Ids.SerialNumbers[0], Ids.WarehouseId);
+        Assert.True(lookupPorSerial.IsFailure);
+        Assert.Contains("bloqueado", lookupPorSerial.Error.Message, StringComparison.OrdinalIgnoreCase);
+
+        var disponible = await sesion.Ventas.GetAvailableStockAsync(Ids.SerialVariantId, Ids.WarehouseId);
+        Assert.Equal(0, disponible);
+
+        var ventaPorSku = await sesion.Ventas.CreateAsync(
+            VentaSerializada(shiftId, quantity: 1, serial: null));
+        Assert.True(ventaPorSku.IsFailure);
+
+        var ventaPorSerial = await sesion.Ventas.CreateAsync(
+            VentaSerializada(shiftId, quantity: 1, serial: Ids.SerialNumbers[0]));
+        Assert.True(ventaPorSerial.IsFailure);
+        Assert.Contains("bloqueado", ventaPorSerial.Error.Message, StringComparison.OrdinalIgnoreCase);
+
         Assert.Equal(5, await StockAsync(sesion, Ids.SerialVariantId));
     }
 

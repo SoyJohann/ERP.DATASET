@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Components;
 
 namespace ERP.DATASET.Components.Pages.Ventas;
 
-public partial class VentasDashboard
+public partial class Dashboard
 {
     [Inject] private SaleService SaleService { get; set; } = null!;
     [Inject] private WarehouseService WarehouseService { get; set; } = null!;

@@ -15,7 +15,9 @@ public partial class SaleService
         int take = 100,
         CancellationToken cancellationToken = default)
     {
-        var query = context.Sales
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var query = db.Sales
             .AsNoTracking()
             .Include(s => s.Client)
             .Include(s => s.Warehouse)
@@ -60,7 +62,9 @@ public partial class SaleService
 
     public async Task<SaleDetailDto?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
     {
-        var sale = await context.Sales
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var sale = await db.Sales
             .AsNoTracking()
             .Include(s => s.Client)
             .Include(s => s.Warehouse)
@@ -111,6 +115,9 @@ public partial class SaleService
             lines);
     }
 
-    public Task<int> GetAvailableStockAsync(int productoVarianteId, int warehouseId, CancellationToken cancellationToken = default)
-        => StockHelper.GetAvailableCountAsync(context, productoVarianteId, warehouseId, cancellationToken);
+    public async Task<int> GetAvailableStockAsync(int productoVarianteId, int warehouseId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+        return await StockHelper.GetAvailableCountAsync(db, productoVarianteId, warehouseId, cancellationToken);
+    }
 }

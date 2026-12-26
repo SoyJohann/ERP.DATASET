@@ -11,10 +11,9 @@ using Microsoft.JSInterop;
 
 namespace ERP.DATASET.Components.Pages.Ventas;
 
-public partial class VentaDetalle
+public partial class Detail
 {
     [Parameter] public int Id { get; set; }
-
     [Inject] private SaleService SaleService { get; set; } = null!;
     [Inject] private FactusService FactusService { get; set; } = null!;
     [Inject] private PaymentsService PaymentService { get; set; } = null!;
