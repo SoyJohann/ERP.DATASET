@@ -1,5 +1,6 @@
 @page "/reportes"
 @rendermode InteractiveServer
+@using ERP.TRAN.CrossLayers.API.Pos.Shifts.Enums
 @attribute [Authorize(Roles = AppPermissions.Policies.ReportsManagement)]
 
 <div class="max-w-[1600px] mx-auto space-y-5 pb-12">
@@ -120,6 +121,12 @@
                 class="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer @(_activeTab == 4 ? "bg-blue-600 text-white shadow-xs" : "bg-white text-slate-600 hover:bg-slate-50 border border-slate-200")">
             <i class="bi bi-display"></i>
             <span>Rendimiento por Caja</span>
+        </button>
+
+        <button type="button" @onclick="() => CambiarPestana(5)"
+                class="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer @(_activeTab == 5 ? "bg-blue-600 text-white shadow-xs" : "bg-white text-slate-600 hover:bg-slate-50 border border-slate-200")">
+            <i class="bi bi-calendar2-check"></i>
+            <span>Ventas por Día, Caja y Tienda</span>
         </button>
     </div>
 
@@ -550,6 +557,152 @@
                                             <td class="px-4 py-2.5 text-right font-mono text-slate-700">@c.TotalTarjeta.ToString("C0")</td>
                                             <td class="px-4 py-2.5 text-right font-mono text-purple-700">@c.TotalTransferencia.ToString("C0")</td>
                                             <td class="px-4 py-2.5 text-right font-mono text-amber-700">@c.TotalCredito.ToString("C0")</td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        }
+        else if (_activeTab == 5 && _reporteVentasCajas != null)
+        {
+            <!-- ===================== PESTAÑA 5: VENTAS POR DÍA, CAJA Y TIENDA ===================== -->
+            <div class="space-y-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-xs">
+                        <span class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">Ventas del Rango</span>
+                        <div class="text-xl font-bold text-slate-900 font-mono">@_reporteVentasCajas.GranTotalVentas.ToString("C0")</div>
+                        <span class="text-[10px] text-slate-400 mt-1 block">@_reporteVentasCajas.TotalTurnos turnos en @_reporteVentasCajas.Registros.Select(r => r.PosTerminalId).Distinct().Count() cajas</span>
+                    </div>
+
+                    <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-xs">
+                        <span class="text-[11px] font-semibold text-blue-600 uppercase tracking-wider block mb-1">Efectivo Esperado en Cajas</span>
+                        <div class="text-xl font-bold text-blue-600 font-mono">@_reporteVentasCajas.TotalEsperadoCierre.ToString("C0")</div>
+                        <span class="text-[10px] text-slate-400 mt-1 block">Total que deben cerrar (incluye turnos abiertos)</span>
+                    </div>
+
+                    <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-xs">
+                        <span class="text-[11px] font-semibold text-emerald-600 uppercase tracking-wider block mb-1">Efectivo Contado</span>
+                        <div class="text-xl font-bold text-emerald-600 font-mono">@_reporteVentasCajas.TotalEfectivoContado.ToString("C0")</div>
+                        <span class="text-[10px] text-slate-400 mt-1 block">Solo turnos cerrados con arqueo</span>
+                    </div>
+
+                    <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-xs">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider block mb-1 @(_reporteVentasCajas.TotalDiferencia == 0 ? "text-slate-400" : _reporteVentasCajas.TotalDiferencia > 0 ? "text-blue-600" : "text-rose-600")">Diferencia Neta (Arqueos)</span>
+                        <div class="text-xl font-bold font-mono @(_reporteVentasCajas.TotalDiferencia == 0 ? "text-slate-900" : _reporteVentasCajas.TotalDiferencia > 0 ? "text-blue-600" : "text-rose-600")">
+                            @_reporteVentasCajas.TotalDiferencia.ToString("C0")
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1 mt-1.5 text-[10px] font-semibold">
+                            <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">@_reporteVentasCajas.TurnosCuadrados cuadradas</span>
+                            <span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">@_reporteVentasCajas.TurnosConSobrante sobrantes</span>
+                            <span class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">@_reporteVentasCajas.TurnosConFaltante faltantes</span>
+                            <span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">@_reporteVentasCajas.TurnosAbiertos abiertas</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+                    <div class="p-4 border-b border-slate-200">
+                        <h3 class="font-bold text-slate-900 text-sm">Ventas por Día, Caja y Tienda · Control de Cierre</h3>
+                        <p class="text-xs text-slate-500">
+                            <strong>Debe cerrar</strong> = fondo inicial + ventas en efectivo + recaudos + entradas − retiros.
+                            Compare contra el efectivo contado para saber si cada caja cuadra.
+                        </p>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs text-left">
+                            <thead class="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                                <tr>
+                                    <th class="px-4 py-3">Día / Turno</th>
+                                    <th class="px-4 py-3">Tienda</th>
+                                    <th class="px-4 py-3">Caja</th>
+                                    <th class="px-4 py-3">Cajero</th>
+                                    <th class="px-4 py-3 text-center">Estado</th>
+                                    <th class="px-4 py-3 text-right">Ventas</th>
+                                    <th class="px-4 py-3 text-right">Total Facturado</th>
+                                    <th class="px-4 py-3 text-right">Efectivo</th>
+                                    <th class="px-4 py-3 text-right">Tarjeta</th>
+                                    <th class="px-4 py-3 text-right">Transfer.</th>
+                                    <th class="px-4 py-3 text-right">Crédito</th>
+                                    <th class="px-4 py-3 text-right">Fondo Inicial</th>
+                                    <th class="px-4 py-3 text-right">Recaudos</th>
+                                    <th class="px-4 py-3 text-right">Entradas / Retiros</th>
+                                    <th class="px-4 py-3 text-right">Debe Cerrar</th>
+                                    <th class="px-4 py-3 text-right">Contado</th>
+                                    <th class="px-4 py-3 text-right">Diferencia</th>
+                                    <th class="px-4 py-3 text-center">Cuadre</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                @if (!_reporteVentasCajas.Registros.Any())
+                                {
+                                    <tr>
+                                        <td colspan="18" class="px-4 py-8 text-center text-slate-400">
+                                            No se registran turnos de caja para las fechas seleccionadas.
+                                        </td>
+                                    </tr>
+                                }
+                                else
+                                {
+                                    @foreach (var c in _reporteVentasCajas.Registros)
+                                    {
+                                        var esCerrado = c.EstadoTurno == PosShiftStatus.Closed;
+                                        <tr class="hover:bg-slate-50 transition-colors">
+                                            <td class="px-4 py-2.5">
+                                                <div class="font-bold text-slate-900 font-mono">@c.OpenedAt.ToLocalTime().ToString("dd/MM/yyyy")</div>
+                                                <div class="text-[10px] text-slate-400 font-mono">
+                                                    @c.OpenedAt.ToLocalTime().ToString("HH:mm")
+                                                    @if (c.ClosedAt.HasValue)
+                                                    {
+                                                        <span> → @c.ClosedAt.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+                                                    }
+                                                </div>
+                                            </td>
+                                            <td class="px-4 py-2.5 text-slate-600">@c.StoreNombre</td>
+                                            <td class="px-4 py-2.5">
+                                                <div class="font-semibold text-slate-800">@c.TerminalNombre</div>
+                                                <span class="text-[10px] font-mono text-slate-400">@c.TerminalCode</span>
+                                            </td>
+                                            <td class="px-4 py-2.5 text-slate-700">@c.CajeroNombre</td>
+                                            <td class="px-4 py-2.5 text-center">
+                                                <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold border @(esCerrado ? "bg-slate-100 text-slate-600 border-slate-200" : "bg-amber-50 text-amber-700 border-amber-200")">
+                                                    @(esCerrado ? "Cerrado" : "Abierto")
+                                                </span>
+                                            </td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-slate-600">@c.CantidadVentas</td>
+                                            <td class="px-4 py-2.5 text-right font-mono font-bold text-slate-900">@c.TotalVentas.ToString("C0")</td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-emerald-700">@c.CashSales.ToString("C0")</td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-slate-700">@c.CardSales.ToString("C0")</td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-purple-700">@c.TransferSales.ToString("C0")</td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-amber-700">@c.CreditSales.ToString("C0")</td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-slate-600">@c.InitialCash.ToString("C0")</td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-slate-600">@c.CashCollections.ToString("C0")</td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-slate-600">
+                                                <span class="text-emerald-700">+@c.CashAdditions.ToString("C0")</span>
+                                                <span class="text-rose-600 block">-@c.CashWithdrawals.ToString("C0")</span>
+                                            </td>
+                                            <td class="px-4 py-2.5 text-right font-mono font-bold text-blue-700">
+                                                @c.TotalEsperadoCierre.ToString("C0")
+                                                @if (!esCerrado)
+                                                {
+                                                    <span class="block text-[9px] font-normal text-amber-600">estimado actual</span>
+                                                }
+                                            </td>
+                                            <td class="px-4 py-2.5 text-right font-mono font-semibold text-slate-800">
+                                                @(c.EfectivoContado.HasValue ? c.EfectivoContado.Value.ToString("C0") : "—")
+                                            </td>
+                                            <td class="px-4 py-2.5 text-right font-mono font-bold @(c.Diferencia == 0 ? "text-emerald-700" : c.Diferencia > 0 ? "text-blue-700" : c.Diferencia < 0 ? "text-rose-700" : "text-slate-400")">
+                                                @(c.Diferencia.HasValue ? c.Diferencia.Value.ToString("C0") : "—")
+                                            </td>
+                                            <td class="px-4 py-2.5 text-center">
+                                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border @GetCuadreBadgeClasses(c.EstadoCuadre)">
+                                                    <i class="bi @GetCuadreIcon(c.EstadoCuadre)"></i>
+                                                    @c.EstadoCuadre
+                                                </span>
+                                            </td>
                                         </tr>
                                     }
                                 }

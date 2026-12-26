@@ -46,6 +46,7 @@ public partial class ReportesDashboard : ComponentBase
     private ReporteRotacionInventarioDto? _reporteRotacion;
     private ReporteProductosMasVendidosDto? _reporteTopProductos;
     private ReporteCajasMasVendedorasDto? _reporteCajas;
+    private ReporteVentasPorDiaCajaTiendaDto? _reporteVentasCajas;
 
     // Modal de Capas FIFO
     private bool _mostrarModalCapas = false;
@@ -176,6 +177,18 @@ public partial class ReportesDashboard : ComponentBase
                     if (resCajas.IsSuccess) _reporteCajas = resCajas.Value;
                     else _error = resCajas.Error.Message;
                     break;
+
+                case 5:
+                    var reqVentasCajas = new ReporteVentasPorDiaCajaTiendaRequest
+                    {
+                        FechaInicio = desde,
+                        FechaFin = hasta,
+                        StoreId = storeId
+                    };
+                    var resVentasCajas = await ReportesService.ObtenerReporteVentasPorDiaCajaTiendaAsync(reqVentasCajas);
+                    if (resVentasCajas.IsSuccess) _reporteVentasCajas = resVentasCajas.Value;
+                    else _error = resVentasCajas.Error.Message;
+                    break;
             }
         }
         catch (Exception ex)
@@ -203,6 +216,24 @@ public partial class ReportesDashboard : ComponentBase
         _mostrarModalCapas = false;
         _capasFiltradasModal.Clear();
     }
+
+    private static string GetCuadreBadgeClasses(string estado) => estado switch
+    {
+        "Cuadrada" => "bg-emerald-50 text-emerald-700 border-emerald-200",
+        "Sobrante" => "bg-blue-50 text-blue-700 border-blue-200",
+        "Faltante" => "bg-rose-50 text-rose-700 border-rose-200",
+        "Abierta" => "bg-amber-50 text-amber-700 border-amber-200",
+        _ => "bg-slate-50 text-slate-600 border-slate-200"
+    };
+
+    private static string GetCuadreIcon(string estado) => estado switch
+    {
+        "Cuadrada" => "bi-check-circle-fill",
+        "Sobrante" => "bi-arrow-up-circle-fill",
+        "Faltante" => "bi-exclamation-circle-fill",
+        "Abierta" => "bi-clock-fill",
+        _ => "bi-dash-circle"
+    };
 
     private IEnumerable<ItemUtilidadProductoDto> ItemsUtilidadFiltrados =>
         _reporteUtilidad == null ? Enumerable.Empty<ItemUtilidadProductoDto>() :

@@ -1,4 +1,5 @@
 using ERP.TRAN.CrossLayers.API.Inventario.UnidadProducto.Responses;
+using ERP.TRAN.CrossLayers.API.Pos.Sales.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -13,9 +14,24 @@ public partial class UnidadProductoManager
         int id,
         CancellationToken cancellationToken = default)
     {
-        var result = await context.UnidadesProductos.AsNoTracking()
-            .Where(x => x.Id == id)
-            .Select(x => new UnidadProductoDetalleCompletoDto(
+        var result = await (
+            from x in context.UnidadesProductos.AsNoTracking()
+            where x.Id == id
+
+            // Venta asociada: una sola subconsulta con todo lo necesario (sin Include).
+            let venta = context.SaleLineItems
+                .Where(l => l.UnidadProductoId == x.Id)
+                .OrderByDescending(l => l.Id)
+                .Select(l => new
+                {
+                    l.SaleId,
+                    l.Sale.SaleNumber,
+                    l.Sale.Status,
+                    l.Sale.CreatedAt
+                })
+                .FirstOrDefault()
+
+            select new UnidadProductoDetalleCompletoDto(
                 x.Id,
                 x.SerialNumber ?? x.ProductoVariante.SKU,
                 x.Status,
@@ -82,9 +98,14 @@ public partial class UnidadProductoManager
                 x.ProductoVariante.Stocks
                     .Where(s => s.WarehouseId == x.BodegaId)
                     .Select(s => (int?)s.StockMinimo)
-                    .FirstOrDefault()
-            ))
-            .FirstOrDefaultAsync(cancellationToken);
+                    .FirstOrDefault(),
+
+                venta != null ? (int?)venta.SaleId : null,
+                venta != null ? venta.SaleNumber : null,
+                venta != null ? (SaleStatus?)venta.Status : null,
+                venta != null ? (DateTime?)venta.CreatedAt : null
+            )
+        ).FirstOrDefaultAsync(cancellationToken);
 
         if (result is null)
             logger.LogInformation("Unidad de producto no encontrada. Id: {Id}", id);

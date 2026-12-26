@@ -11,6 +11,7 @@ using ERP.TRAN.CrossLayers.API.Inventario.UnidadProducto.Enums;
 using ERP.TRAN.CrossLayers.API.Inventario.UnidadProducto.Request;
 using ERP.TRAN.CrossLayers.API.Inventario.UnidadProducto.Responses;
 using ERP.TRAN.CrossLayers.API.Inventario.Warehouse.Requests;
+using ERP.TRAN.CrossLayers.API.Pos.Sales.Enums;
 using ERP.TRAN.CrossLayers.API.Pos.Stores.Requests;
 using ERP.TRAN.CrossLayers.API.Pos.Stores.Responses;
 using ERP.TRAN.CrossLayers.API.Users.Responses;
@@ -270,6 +271,15 @@ public partial class UnidadesDashboard
         string.IsNullOrWhiteSpace(valor) ? "—" : valor;
 
     private static string FormatStatus(UnidadProductoStatus status) => status.GetDisplayName();
+
+    private static string GetSaleStatusBadgeClasses(SaleStatus? status) => status switch
+    {
+        SaleStatus.Completed => "bg-emerald-50 text-emerald-700 border-emerald-200",
+        SaleStatus.Cancelled => "bg-rose-50 text-rose-700 border-rose-200",
+        SaleStatus.Pending => "bg-amber-50 text-amber-700 border-amber-200",
+        SaleStatus.Failed => "bg-rose-50 text-rose-700 border-rose-200",
+        _ => "bg-slate-50 text-slate-600 border-slate-200"
+    };
 
     private static string GetStatusBadgeClasses(UnidadProductoStatus status) => status switch
     {

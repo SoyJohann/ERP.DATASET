@@ -20,6 +20,8 @@ public partial class Dashboard
 
     private string? _search;
     private int _selectedWarehouseId = 0;
+    private DateTime? _minDate;
+    private DateTime? _maxDate;
 
     // Paginación
     private int _pageNumber = 1;
@@ -66,6 +68,8 @@ public partial class Dashboard
             {
                 Search = _search,
                 WarehouseId = wh,
+                MinDate = _minDate,
+                MaxDate = _maxDate,
                 PageNumber = _pageNumber,
                 PageSize = _pageSize
             };

@@ -91,15 +91,31 @@
                    @bind:after="FilterSales" />
         </div>
 
-        <div class="flex items-center gap-2 text-xs text-slate-600">
-            <span>Bodega:</span>
-            <select class="py-1 px-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none cursor-pointer" @bind="_selectedWarehouseId" @bind:after="FilterSales">
-                <option value="0">Todas las bodegas</option>
-                @foreach (var b in _bodegas)
-                {
-                    <option value="@b.Id">@b.Name</option>
-                }
-            </select>
+        <div class="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+            <div class="flex items-center gap-1.5">
+                <span>Desde:</span>
+                <input type="date"
+                       class="py-1 px-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                       @bind="_minDate"
+                       @bind:after="FilterSales" />
+            </div>
+            <div class="flex items-center gap-1.5">
+                <span>Hasta:</span>
+                <input type="date"
+                       class="py-1 px-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                       @bind="_maxDate"
+                       @bind:after="FilterSales" />
+            </div>
+            <div class="flex items-center gap-1.5">
+                <span>Bodega:</span>
+                <select class="py-1 px-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none cursor-pointer" @bind="_selectedWarehouseId" @bind:after="FilterSales">
+                    <option value="0">Todas las bodegas</option>
+                    @foreach (var b in _bodegas)
+                    {
+                        <option value="@b.Id">@b.Name</option>
+                    }
+                </select>
+            </div>
         </div>
     </div>
 

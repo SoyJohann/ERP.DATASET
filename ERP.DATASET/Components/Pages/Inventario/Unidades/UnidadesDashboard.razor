@@ -1,5 +1,6 @@
 @page "/unidades"
 @attribute [Authorize(Roles = AppPermissions.Policies.ProductAndStockConsultation)]
+@using ERP.TRAN.CrossLayers.API.Inventario.UnidadProducto.Enums
 @using ERP.TRAN.CrossLayers.Core.Utilities.Base.Enums
 @rendermode InteractiveServer
 
@@ -228,6 +229,72 @@
                                 <span class="font-mono text-slate-700">@_detail.Id</span>
                             </div>
                         </div>
+                    </div>
+
+                    <!-- VENTA ASOCIADA -->
+                    <div class="pt-4 border-t border-slate-100">
+                        <h4 class="font-bold text-xs text-slate-700 flex items-center gap-1.5 mb-2">
+                            <i class="bi bi-cart-check text-slate-400"></i>
+                            Venta / estado de venta
+                        </h4>
+
+                        @if (_detail.EstadoUnidad == UnidadProductoStatus.Sold && _detail.VentaId.HasValue)
+                        {
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3" data-testid="unidad-venta-vendida">
+                                <div class="bg-blue-50 rounded-lg p-2.5 border border-blue-200">
+                                    <span class="text-[10px] text-blue-600 block">Estado</span>
+                                    <span class="font-bold text-blue-800">Vendida</span>
+                                </div>
+                                <div class="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
+                                    <span class="text-[10px] text-slate-400 block">Venta</span>
+                                    <a href="@($"/ventas/{_detail.VentaId}")"
+                                       class="font-mono font-bold text-blue-600 hover:text-blue-700 hover:underline break-all">
+                                        @(_detail.VentaNumero ?? $"#{_detail.VentaId}")
+                                    </a>
+                                </div>
+                                <div class="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
+                                    <span class="text-[10px] text-slate-400 block">Estado y fecha de la venta</span>
+                                    <span class="inline-flex text-[10px] px-2 py-0.5 rounded-full border font-semibold @GetSaleStatusBadgeClasses(_detail.VentaEstado)">
+                                        @(_detail.VentaEstado?.GetDisplayName() ?? "—")
+                                    </span>
+                                    <span class="block font-mono text-slate-700 mt-1">
+                                        @(_detail.VentaFecha?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "—")
+                                    </span>
+                                </div>
+                            </div>
+                        }
+                        else if (_detail.VentaId.HasValue)
+                        {
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3" data-testid="unidad-venta-no-activa">
+                                <div class="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
+                                    <span class="text-[10px] text-slate-400 block">Estado</span>
+                                    <span class="font-bold text-slate-700">No vendida actualmente</span>
+                                </div>
+                                <div class="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
+                                    <span class="text-[10px] text-slate-400 block">Última venta asociada</span>
+                                    <a href="@($"/ventas/{_detail.VentaId}")"
+                                       class="font-mono font-bold text-blue-600 hover:text-blue-700 hover:underline break-all">
+                                        @(_detail.VentaNumero ?? $"#{_detail.VentaId}")
+                                    </a>
+                                </div>
+                                <div class="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
+                                    <span class="text-[10px] text-slate-400 block">Estado y fecha de la venta</span>
+                                    <span class="inline-flex text-[10px] px-2 py-0.5 rounded-full border font-semibold @GetSaleStatusBadgeClasses(_detail.VentaEstado)">
+                                        @(_detail.VentaEstado?.GetDisplayName() ?? "—")
+                                    </span>
+                                    <span class="block font-mono text-slate-700 mt-1">
+                                        @(_detail.VentaFecha?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "—")
+                                    </span>
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="bg-slate-50 rounded-lg p-2.5 border border-slate-200" data-testid="unidad-venta-sin-venta">
+                                <span class="text-[10px] text-slate-400 block">Estado</span>
+                                <span class="font-semibold text-slate-700">No vendida · Sin venta asociada</span>
+                            </div>
+                        }
                     </div>
 
                     <!-- VARIANTE / SKU -->

@@ -1,5 +1,6 @@
 using ERP.TRAN.CrossLayers.API.Inventario.ProductoVariante.Enums;
 using ERP.TRAN.CrossLayers.API.Inventario.UnidadProducto.Enums;
+using ERP.TRAN.CrossLayers.API.Pos.Sales.Enums;
 
 namespace ERP.TRAN.CrossLayers.API.Inventario.UnidadProducto.Responses;
 
@@ -61,5 +62,11 @@ public sealed record UnidadProductoDetalleCompletoDto(
     string? TiendaNombre,
     int? StockActualBodega,
     int? StockReservadoBodega,
-    int? StockMinimoBodega
+    int? StockMinimoBodega,
+
+    // Venta asociada (si fue vendida)
+    int? VentaId,
+    string? VentaNumero,
+    SaleStatus? VentaEstado,
+    DateTime? VentaFecha
 );

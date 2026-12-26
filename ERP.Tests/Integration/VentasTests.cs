@@ -114,6 +114,82 @@ public class VentasTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task HistorialVentas_FiltraPorRangoDeFechas()
+    {
+        await using var sesion = ErpTestSession.Create(Ids.Cashier1Id);
+        var shiftId = await AbrirTurnoAsync(sesion, 100_000m);
+
+        var venta = await sesion.Ventas.CreateAsync(VentaEfectivo(shiftId, Ids.SerialNumbers[0]));
+        Assert.True(venta.IsSuccess, venta.Error.Message);
+
+        var hoy = DateTime.UtcNow.Date;
+
+        var dentroDelRango = await sesion.Ventas.ListPagedAsync(new ListSalesRequest
+        {
+            MinDate = hoy.AddDays(-1),
+            MaxDate = hoy.AddDays(1),
+            PageNumber = 1,
+            PageSize = 20
+        });
+
+        Assert.Contains(dentroDelRango, v => v.Id == venta.Value.Id);
+
+        var fueraDelRango = await sesion.Ventas.ListPagedAsync(new ListSalesRequest
+        {
+            MinDate = hoy.AddDays(2),
+            PageNumber = 1,
+            PageSize = 20
+        });
+
+        Assert.DoesNotContain(fueraDelRango, v => v.Id == venta.Value.Id);
+    }
+
+    [Fact]
+    public async Task DetalleUnidad_ProyectaVentaAsociadaSinInclude()
+    {
+        await using var sesion = ErpTestSession.Create(Ids.Cashier1Id);
+        var shiftId = await AbrirTurnoAsync(sesion, 100_000m);
+
+        var unidad = await sesion.Db.UnidadesProductos
+            .AsNoTracking()
+            .SingleAsync(u => u.SerialNumber == Ids.SerialNumbers[0]);
+
+        var detalleAntes = await sesion.Unidades.GetDetalleCompletoAsync(unidad.Id, CancellationToken.None);
+        Assert.NotNull(detalleAntes);
+        Assert.Equal(UnidadProductoStatus.Available, detalleAntes!.EstadoUnidad);
+        Assert.Null(detalleAntes.VentaId);
+        Assert.Null(detalleAntes.VentaNumero);
+        Assert.Null(detalleAntes.VentaEstado);
+        Assert.Null(detalleAntes.VentaFecha);
+
+        var venta = await sesion.Ventas.CreateAsync(VentaEfectivo(shiftId, Ids.SerialNumbers[0]));
+        Assert.True(venta.IsSuccess, venta.Error.Message);
+
+        var detalleVendida = await sesion.Unidades.GetDetalleCompletoAsync(unidad.Id, CancellationToken.None);
+        Assert.NotNull(detalleVendida);
+        Assert.Equal(UnidadProductoStatus.Sold, detalleVendida!.EstadoUnidad);
+        Assert.Equal(venta.Value.Id, detalleVendida.VentaId);
+        Assert.Equal(venta.Value.SaleNumber, detalleVendida.VentaNumero);
+        Assert.Equal(SaleStatus.Completed, detalleVendida.VentaEstado);
+        Assert.NotNull(detalleVendida.VentaFecha);
+
+        var anulacion = await sesion.Ventas.CancelSaleAsync(
+            venta.Value.Id,
+            "Devolución para verificar historial",
+            Ids.Cashier1Id,
+            CancellationToken.None);
+        Assert.True(anulacion.IsSuccess, anulacion.Error.Message);
+
+        var detalleAnulada = await sesion.Unidades.GetDetalleCompletoAsync(unidad.Id, CancellationToken.None);
+        Assert.NotNull(detalleAnulada);
+        Assert.Equal(UnidadProductoStatus.Available, detalleAnulada!.EstadoUnidad);
+        Assert.Equal(venta.Value.Id, detalleAnulada.VentaId);
+        Assert.Equal(venta.Value.SaleNumber, detalleAnulada.VentaNumero);
+        Assert.Equal(SaleStatus.Cancelled, detalleAnulada.VentaEstado);
+        Assert.NotNull(detalleAnulada.VentaFecha);
+    }
+
+    [Fact]
     public async Task Venta_SinTurnoAbierto_ConTerminal_EsRechazada()
     {
         await using var sesion = ErpTestSession.Create(Ids.Cashier1Id);

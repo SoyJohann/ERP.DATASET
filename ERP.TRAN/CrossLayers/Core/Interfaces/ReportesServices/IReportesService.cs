@@ -21,4 +21,8 @@ public interface IReportesService
     Task<Result<ReporteRotacionInventarioDto>> ObtenerReporteRotacionInventarioAsync(
         ReporteRotacionInventarioRequest request,
         CancellationToken cancellationToken = default);
+
+    Task<Result<ReporteVentasPorDiaCajaTiendaDto>> ObtenerReporteVentasPorDiaCajaTiendaAsync(
+        ReporteVentasPorDiaCajaTiendaRequest request,
+        CancellationToken cancellationToken = default);
 }
