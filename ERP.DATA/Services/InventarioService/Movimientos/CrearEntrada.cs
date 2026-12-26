@@ -44,6 +44,29 @@ public partial class MovimientosManager
         if (request.Cantidad <= 0)
             throw new ArgumentException("La cantidad debe ser mayor a cero.", nameof(request.Cantidad));
 
+        var serialesSolicitados = (request.Seriales ?? [])
+            .Select(s => s?.Trim() ?? string.Empty)
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .ToList();
+
+        if (request.RequiereSerial == true || serialesSolicitados.Count > 0)
+        {
+            if (serialesSolicitados.Count != request.Cantidad)
+                throw new ArgumentException(
+                    $"Se especificaron {serialesSolicitados.Count} seriales, pero la cantidad del movimiento es {request.Cantidad}.",
+                    nameof(request.Seriales));
+
+            if (serialesSolicitados.Distinct(StringComparer.OrdinalIgnoreCase).Count() != serialesSolicitados.Count)
+                throw new ArgumentException("Hay seriales repetidos en la entrada de inventario.", nameof(request.Seriales));
+
+            var serialesLower = serialesSolicitados.Select(s => s.ToLowerInvariant()).ToList();
+            var serialExistente = await context.UnidadesProductos
+                .AnyAsync(u => serialesLower.Contains(u.SerialNumber.ToLower()), cancellationToken);
+
+            if (serialExistente)
+                throw new InvalidOperationException("Uno o más seriales ya existen en el inventario.");
+        }
+
         // 1. Validar la variante y obtener su costo base
         var variante = await context.ProductoVariantes
             .Include(v => v.ProductoBase)
@@ -105,7 +128,7 @@ public partial class MovimientosManager
         // 4. Cada unidad ingresada queda trazable con un serial interno. Si el
         // proveedor entrega seriales, se conservan; en caso contrario se generan.
         {
-            var serialesList = request.Seriales ?? [];
+            var serialesList = serialesSolicitados;
 
             var unidades = Enumerable.Range(0, request.Cantidad).Select(i => new UnidadProducto
             {
@@ -114,6 +137,7 @@ public partial class MovimientosManager
                 SerialNumber = i < serialesList.Count ? serialesList[i] : Guid.NewGuid().ToString("N").ToUpper(),
                 Lote = request.Lote,
                 FechaVencimiento = request.FechaVencimiento,
+                UbicacionFisica = request.UbicacionFisica,
                 Status = UnidadProductoStatus.Available,
                 CreatedBy = user.Value.Id,
                 CreatedAt = DateTime.UtcNow

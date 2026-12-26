@@ -78,7 +78,8 @@ public sealed class List
                     v.Stock,
                     v.StockMinimo,
                     v.CodigoBarras,
-                    v.Activo
+                    v.Activo,
+                    v.CodigoProveedor
                 )).ToList()
             ))
             .ToList();

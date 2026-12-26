@@ -64,5 +64,7 @@ public partial class MainDataContext
 
     public DbSet<DetalleRecepcionCompra> DetallesRecepcion { get; set; }
 
+    public DbSet<UnidadRecepcionCompra> UnidadesRecepcionCompra { get; set; }
+
     public DbSet<OrdenCompraObservaciones> OrdenCompraObservaciones { get; set; }
 }

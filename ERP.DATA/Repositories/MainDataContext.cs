@@ -17,7 +17,5 @@ public partial class MainDataContext(DbContextOptions<MainDataContext> options) 
     }
 
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder);
-    
-    
 }
 

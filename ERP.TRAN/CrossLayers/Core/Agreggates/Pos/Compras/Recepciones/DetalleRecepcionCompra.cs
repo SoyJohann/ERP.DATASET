@@ -16,4 +16,10 @@ public class DetalleRecepcionCompra
     public decimal CantidadRecibida { get; set; } 
     
     public string? ObservacionItem { get; set; }
+
+    public string? Lote { get; set; }
+    public DateTime? FechaVencimiento { get; set; }
+    public string? UbicacionFisica { get; set; }
+
+    public ICollection<UnidadRecepcionCompra> Unidades { get; set; } = new List<UnidadRecepcionCompra>();
 }

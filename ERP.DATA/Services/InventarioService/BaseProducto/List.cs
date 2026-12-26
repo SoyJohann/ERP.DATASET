@@ -39,10 +39,12 @@ public partial class ProductoBaseManager
                 (p.Description != null && p.Description.ToLower().Contains(term)) ||
                 p.Categorias.Any(s => s.Category.Name.ToLower().Contains(term)) ||
                 (p.Marca != null && p.Marca.Nombre.ToLower().Contains(term)) ||
-                p.Proveedores.Any(pp => pp.Proveedor.Name.ToLower().Contains(term)) ||
+                p.Proveedores.Any(pp => pp.Proveedor.Name.ToLower().Contains(term) ||
+                    (pp.CodigoProveedor != null && pp.CodigoProveedor.ToLower().Contains(term))) ||
                 p.Variantes.Any(v =>
                     v.SKU.ToLower().Contains(term) ||
                     (v.CodigoBarras != null && v.CodigoBarras.ToLower().Contains(term)) ||
+                    (v.CodigoProveedor != null && v.CodigoProveedor.ToLower().Contains(term)) ||
                     (v.Atributos != null && v.Atributos.ToLower().Contains(term)) ||
                     v.UnidadesFisicas.Any(u => u.SerialNumber.ToLower().Contains(term))
                 )
@@ -131,7 +133,8 @@ public partial class ProductoBaseManager
                         : 0,
 
                     v.CodigoBarras,
-                    v.IsActive
+                    v.IsActive,
+                    v.CodigoProveedor
                 )).ToList()
                 : new List<ProductoVarianteDetailDto>(),
             p.BaseStatus,

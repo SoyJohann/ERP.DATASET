@@ -1,5 +1,6 @@
 using ERP.TRAN.CrossLayers.API.QualityReviews.Responses;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Compras;
+using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Compras.Recepciones;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Traceability;
 
 namespace ERP.TRAN.CrossLayers.Core.Agreggates.Pos.QualityReviews;
@@ -22,4 +23,9 @@ public class QualityReview : EntityWithtraceability
     /// Detalles ítem por ítem para verificar qué cantidad se aprueba y qué se rechaza.
     /// </summary>
     public ICollection<QualityReviewDetail> Detalles { get; set; } = new List<QualityReviewDetail>();
+
+    /// <summary>
+    /// Unidades serializadas recibidas y revisadas por este control de calidad.
+    /// </summary>
+    public ICollection<UnidadRecepcionCompra> UnidadesRecepcionadas { get; set; } = new List<UnidadRecepcionCompra>();
 }

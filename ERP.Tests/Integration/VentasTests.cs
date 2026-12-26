@@ -136,6 +136,136 @@ public class VentasTests : IntegrationTestBase
         Assert.Contains("no pertenece", venta.Error.Message);
     }
 
+    [Fact]
+    public async Task VentaSerializada_SinSerialYCantidadMayorAUno_AsignaUnidadesMasAntiguasFIFO()
+    {
+        await using var sesion = ErpTestSession.Create(Ids.Cashier1Id);
+        var shiftId = await AbrirTurnoAsync(sesion, 100_000m);
+
+        var venta = await sesion.Ventas.CreateAsync(
+            VentaSerializada(shiftId, quantity: 3, serial: null));
+
+        Assert.True(venta.IsSuccess, venta.Error.Message);
+        Assert.Equal(150_000m, venta.Value.Total);
+        Assert.Equal(3, venta.Value.Lines.Count);
+
+        var serialesEsperados = Ids.SerialNumbers.Take(3).ToList();
+        Assert.Equal(
+            serialesEsperados.OrderBy(x => x),
+            venta.Value.Lines.Select(l => l.SerialNumber!).OrderBy(x => x));
+        Assert.All(venta.Value.Lines, l => Assert.Equal(1, l.Quantity));
+
+        sesion.Db.ChangeTracker.Clear();
+
+        Assert.Equal(2, await StockAsync(sesion, Ids.SerialVariantId));
+
+        var unidades = await sesion.Db.UnidadesProductos
+            .AsNoTracking()
+            .Where(u => u.ProductoVarianteId == Ids.SerialVariantId)
+            .OrderBy(u => u.CreatedAt)
+            .ToListAsync();
+        Assert.All(unidades.Take(3), u => Assert.Equal(UnidadProductoStatus.Sold, u.Status));
+        Assert.All(unidades.Skip(3), u => Assert.Equal(UnidadProductoStatus.Available, u.Status));
+    }
+
+    [Fact]
+    public async Task VentaSerializada_SerialElegidoYCantidadMayorAUno_CompletaConFIFO()
+    {
+        await using var sesion = ErpTestSession.Create(Ids.Cashier1Id);
+        var shiftId = await AbrirTurnoAsync(sesion, 100_000m);
+
+        var venta = await sesion.Ventas.CreateAsync(
+            VentaSerializada(shiftId, quantity: 2, serial: Ids.SerialNumbers[1]));
+
+        Assert.True(venta.IsSuccess, venta.Error.Message);
+        Assert.Equal(100_000m, venta.Value.Total);
+
+        var serialesEsperados = Ids.SerialNumbers.Take(2).OrderBy(x => x).ToList();
+        Assert.Equal(
+            serialesEsperados,
+            venta.Value.Lines.Select(l => l.SerialNumber!).OrderBy(x => x));
+    }
+
+    [Fact]
+    public async Task VentaSerializada_FifoEstricto_ConSerialElegidoYCantidadTres_DespachaLasMasAntiguas()
+    {
+        await using var sesion = ErpTestSession.Create(Ids.Cashier1Id);
+        var parametros = await sesion.Db.Parametros.SingleAsync();
+        parametros.ForzarFifoEstricto = true;
+        await sesion.Db.SaveChangesAsync();
+        var shiftId = await AbrirTurnoAsync(sesion, 100_000m);
+
+        var venta = await sesion.Ventas.CreateAsync(
+            VentaSerializada(shiftId, quantity: 3, serial: Ids.SerialNumbers[1]));
+
+        Assert.True(venta.IsSuccess, venta.Error.Message);
+        Assert.Equal(3, venta.Value.Lines.Count);
+
+        var serialesEsperados = Ids.SerialNumbers.Take(3).OrderBy(x => x).ToList();
+        Assert.Equal(
+            serialesEsperados,
+            venta.Value.Lines.Select(l => l.SerialNumber!).OrderBy(x => x));
+    }
+
+    [Fact]
+    public async Task VentaSerializada_FifoEstricto_RechazaSerialFueraDeLasMasAntiguas()
+    {
+        await using var sesion = ErpTestSession.Create(Ids.Cashier1Id);
+        var parametros = await sesion.Db.Parametros.SingleAsync();
+        parametros.ForzarFifoEstricto = true;
+        await sesion.Db.SaveChangesAsync();
+        var shiftId = await AbrirTurnoAsync(sesion, 100_000m);
+
+        var venta = await sesion.Ventas.CreateAsync(
+            VentaSerializada(shiftId, quantity: 1, serial: Ids.SerialNumbers[3]));
+
+        Assert.True(venta.IsFailure);
+        Assert.Contains("FIFO estricto", venta.Error.Message);
+        Assert.Equal(5, await StockAsync(sesion, Ids.SerialVariantId));
+    }
+
+    [Fact]
+    public async Task VentaSerializada_SinUnidadesSuficientes_EsRechazada()
+    {
+        await using var sesion = ErpTestSession.Create(Ids.Cashier1Id);
+        var shiftId = await AbrirTurnoAsync(sesion, 100_000m);
+
+        var venta = await sesion.Ventas.CreateAsync(
+            VentaSerializada(shiftId, quantity: 6, serial: null));
+
+        Assert.True(venta.IsFailure);
+        Assert.Contains("Disponible: 5", venta.Error.Message);
+        Assert.Equal(5, await StockAsync(sesion, Ids.SerialVariantId));
+    }
+
+    private CreateSaleRequest VentaSerializada(int shiftId, int quantity, string? serial)
+    {
+        var total = 50_000m * quantity;
+        return new CreateSaleRequest
+        {
+            ClientId = Ids.ClientId,
+            WarehouseId = Ids.WarehouseId,
+            StoreId = Ids.StoreId,
+            PosTerminalId = Ids.TerminalId,
+            PosShiftId = shiftId,
+            PaymentMethod = PaymentMethod.Cash,
+            PaymentAmount = total,
+            CashReceived = total,
+            _CreatorAuth0Id = Ids.Cashier1Id,
+            Lines =
+            [
+                new SaleLineRequest
+                {
+                    ProductoVarianteId = Ids.SerialVariantId,
+                    SerialNumber = serial,
+                    Quantity = quantity,
+                    UnitPrice = 50_000m,
+                    TaxRate = 0m
+                }
+            ]
+        };
+    }
+
     private CreateSaleRequest VentaEfectivo(int shiftId, string serial) => new()
     {
         ClientId = Ids.ClientId,

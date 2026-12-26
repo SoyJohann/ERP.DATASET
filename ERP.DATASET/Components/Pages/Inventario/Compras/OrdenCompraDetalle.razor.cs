@@ -1,3 +1,4 @@
+using System.Globalization;
 using ERP.TRAN.CrossLayers.API.Inventario.ControlCalidad.Requests;
 using ERP.TRAN.CrossLayers.API.Inventario.ControlCalidad.Responses;
 using ERP.TRAN.CrossLayers.API.Inventario.OrdenDeCompra.Responses;
@@ -15,7 +16,23 @@ public partial class OrdenCompraDetalle
     private QualityReviewDetailDto? Calidad;
     private bool Cargando = true;
 
+    private static readonly CultureInfo Cultura = CultureInfo.GetCultureInfo("es-CO");
+
     private string? MensajeError;
+
+    private static string FormatCurrency(decimal value) => "$" + value.ToString("#,##0.##", Cultura);
+
+    private static string GetEstadoUnidadCss(string estado) => estado switch
+    {
+        "Aprobada" => "bg-emerald-100 text-emerald-800",
+        "Rechazada" => "bg-red-100 text-red-800",
+        _ => "bg-slate-100 text-slate-700"
+    };
+
+    private static string GetUnidadTitle(ERP.TRAN.CrossLayers.API.Inventario.Recepcion.Responses.UnidadRecepcionDto u) =>
+        string.IsNullOrWhiteSpace(u.MotivoRechazo)
+            ? u.EstadoDisplay
+            : $"{u.EstadoDisplay}: {u.MotivoRechazo}";
 
     protected override async Task OnInitializedAsync()
     {

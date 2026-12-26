@@ -10,5 +10,6 @@ public sealed record ProductoVarianteDetailDto
     int Stock,
     int StockMinimo,
     string? CodigoBarras,
-    bool Activo
+    bool Activo,
+    string? CodigoProveedor = null
 );

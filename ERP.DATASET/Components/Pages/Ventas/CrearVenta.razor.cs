@@ -503,16 +503,6 @@ public partial class CrearVenta
             return;
         }
 
-        if (match.RequiereSerial && string.IsNullOrWhiteSpace(match.Serial))
-        {
-            _error = $"'{match.Name}' requiere serial/IMEI. Escanee o escriba el serial exacto para agregarlo.";
-            await PlayAudioError();
-            _barcodeInput = "";
-            CloseSearchResults();
-            await FocusBarcodeInput();
-            return;
-        }
-
         if (!TryAddProductToCart(match, out var cartError))
         {
             _error = cartError;
@@ -532,19 +522,17 @@ public partial class CrearVenta
 
     /// <summary>
     /// Agrega un producto al carrito respetando si requiere serial y el stock disponible.
-    /// Para productos sin serial suma unidades sueltas; para serializados agrega una línea por serial.
+    /// - Serial escaneado: agrega esa unidad física (se permite aumentar cantidad y el
+    ///   sistema completa las restantes por FIFO).
+    /// - Serializado sin serial (búsqueda por SKU/nombre/catálogo): agrega una línea
+    ///   "FIFO automático" que el backend asigna a las unidades más antiguas disponibles.
+    /// - Sin serial: suma unidades sueltas.
     /// </summary>
     private bool TryAddProductToCart(BarcodeLookupResultDto result, out string? errorMessage)
     {
         errorMessage = null;
         var varianteId = result.ProductoVarianteId ?? 0;
         var serial = string.IsNullOrWhiteSpace(result.Serial) ? null : result.Serial.Trim();
-
-        if (result.RequiereSerial && serial == null)
-        {
-            errorMessage = $"'{result.Name}' requiere número de serial/IMEI. Escanee o escriba el serial exacto en el buscador para agregarlo.";
-            return false;
-        }
 
         if (serial != null)
         {
@@ -554,9 +542,12 @@ public partial class CrearVenta
                 return false;
             }
 
-            if (result.AvailableStock < 1)
+            var totalEnCarrito = _cart
+                .Where(l => l.ProductoVarianteId == varianteId)
+                .Sum(l => l.Quantity);
+            if (totalEnCarrito + 1 > result.AvailableStock)
             {
-                errorMessage = $"Stock insuficiente para '{result.Name}'. Disponible: {result.AvailableStock}.";
+                errorMessage = $"Stock insuficiente para '{result.Name}'. Disponible: {result.AvailableStock}, en carrito: {totalEnCarrito}.";
                 return false;
             }
 
@@ -566,6 +557,7 @@ public partial class CrearVenta
                 ProductName = result.Name,
                 ProductCode = result.SKU ?? result.CodigoBarras ?? result.Code,
                 SerialOrSku = serial,
+                RequiereSerial = result.RequiereSerial,
                 Quantity = 1,
                 UnitPrice = result.PrecioVenta,
                 TaxRate = result.PorcentajeIVA
@@ -575,16 +567,19 @@ public partial class CrearVenta
         {
             var existingLine = _cart.FirstOrDefault(c =>
                 c.ProductoVarianteId == varianteId && string.IsNullOrEmpty(c.SerialOrSku));
-            var currentQtyInCart = existingLine?.Quantity ?? 0;
-            if (currentQtyInCart + 1 > result.AvailableStock)
+            var totalEnCarrito = _cart
+                .Where(l => l.ProductoVarianteId == varianteId)
+                .Sum(l => l.Quantity);
+            if (totalEnCarrito + 1 > result.AvailableStock)
             {
-                errorMessage = $"Stock insuficiente para '{result.Name}'. Disponible: {result.AvailableStock}, en carrito: {currentQtyInCart}.";
+                errorMessage = $"Stock insuficiente para '{result.Name}'. Disponible: {result.AvailableStock}, en carrito: {totalEnCarrito}.";
                 return false;
             }
 
             if (existingLine != null)
             {
                 existingLine.Quantity += 1;
+                existingLine.RequiereSerial = result.RequiereSerial;
             }
             else
             {
@@ -594,6 +589,7 @@ public partial class CrearVenta
                     ProductName = result.Name,
                     ProductCode = result.SKU ?? result.CodigoBarras ?? result.Code,
                     SerialOrSku = null,
+                    RequiereSerial = result.RequiereSerial,
                     Quantity = 1,
                     UnitPrice = result.PrecioVenta,
                     TaxRate = result.PorcentajeIVA
@@ -651,7 +647,10 @@ public partial class CrearVenta
         _error = null;
         // Se ajustó para consultar stock por variante si el servicio lo soporta o manteniendo el método de validación
         var available = await _saleService.GetAvailableStockAsync(line.ProductoVarianteId, _warehouseId, CancellationToken.None);
-        if (line.Quantity + 1 > available)
+        var totalEnCarrito = _cart
+            .Where(l => l.ProductoVarianteId == line.ProductoVarianteId)
+            .Sum(l => l.Quantity);
+        if (totalEnCarrito + 1 > available)
         {
             _error = $"{line.ProductName}: no hay más unidades disponibles en esta bodega.";
             await PlayAudioError();
@@ -921,6 +920,7 @@ public partial class CrearVenta
         public string ProductName { get; set; } = "";
         public string ProductCode { get; set; } = "";
         public string? SerialOrSku { get; set; }
+        public bool RequiereSerial { get; set; }
         public int Quantity { get; set; }
         public decimal UnitPrice { get; set; }
         public decimal TaxRate { get; set; }

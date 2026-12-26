@@ -20,5 +20,25 @@ public record DetalleRecepcionDto(
     string? SKU,
     decimal CantidadEsperada,
     decimal CantidadRecibida,
-    string? ObservacionItem
+    string? ObservacionItem,
+    int DetalleOrdenCompraId = 0,
+    string? Atributos = null,
+    bool RequiereSerial = false,
+    bool EsPerecedero = false,
+    string? Lote = null,
+    DateTime? FechaVencimiento = null,
+    string? UbicacionFisica = null,
+    List<UnidadRecepcionDto>? Unidades = null
+);
+
+public record UnidadRecepcionDto(
+    int Id,
+    string SerialNumber,
+    string? Lote,
+    DateTime? FechaVencimiento,
+    string? UbicacionFisica,
+    string Estado,
+    string EstadoDisplay,
+    string? MotivoRechazo,
+    int? UnidadProductoId
 );

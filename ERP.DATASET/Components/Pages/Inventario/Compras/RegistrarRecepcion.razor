@@ -13,10 +13,10 @@
 <div class="p-6 bg-slate-50 min-h-screen max-w-6xl">
     <a href="/inventario/compras/@Id" class="text-sm text-slate-500 hover:text-blue-600"><i class="bi bi-arrow-left"></i> Volver a la orden</a>
     <h1 class="mt-3 text-2xl font-bold text-slate-800">Recepción física de mercancía</h1>
-    <p class="mt-1 text-sm text-slate-500">Registra lo entregado por el proveedor y la bodega de recepción.</p>
+    <p class="mt-1 text-sm text-slate-500">Registra lo entregado por el proveedor, la bodega de recepción y los seriales/IMEI de cada unidad.</p>
     <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 flex items-start gap-2">
         <i class="bi bi-info-circle mt-0.5"></i>
-        <span>La recepción física no genera stock ni movimiento de entrada. El ingreso al inventario se registra al aprobar el control de calidad.</span>
+        <span>La recepción física no genera stock ni movimiento de entrada. Las unidades quedan <strong>pendientes de control de calidad</strong>; el ingreso al inventario se registra al aprobar calidad.</span>
     </div>
     @if (!string.IsNullOrWhiteSpace(Error)) { <div class="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">@Error</div> }
     @if (Cargando) { <div class="mt-8 text-slate-500">Cargando orden...</div> }
@@ -24,10 +24,99 @@
     else
     {
         <div class="mt-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div class="grid gap-4 md:grid-cols-2"><div><label class="mb-1 block text-sm font-medium">Bodega destino</label><select @bind="BodegaId" class="w-full rounded-lg border border-slate-300 p-2 text-sm"><option value="0">Seleccione una bodega</option>@foreach (var bodega in ListaBodegas.Where(b => b.IsActive)) { <option value="@bodega.Id">@bodega.Name</option> }</select></div><div><label class="mb-1 block text-sm font-medium">Guía / remisión</label><input @bind="Guia" class="w-full rounded-lg border border-slate-300 p-2 text-sm" /></div></div>
-            <label class="mt-4 mb-1 block text-sm font-medium">Observaciones</label><textarea @bind="Observaciones" class="w-full rounded-lg border border-slate-300 p-2 text-sm" rows="2"></textarea>
-            <div class="mt-6 overflow-x-auto rounded-lg border border-slate-200"><table class="w-full text-sm"><thead class="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th class="p-3">Producto</th><th class="p-3 text-right">Pedido</th><th class="p-3 w-40">Recibido</th><th class="p-3">Novedad</th></tr></thead><tbody class="divide-y divide-slate-100">@foreach (var linea in Lineas) { <tr><td class="p-3 font-medium">@linea.Nombre <span class="block text-xs font-normal text-slate-500">@linea.Sku</span></td><td class="p-3 text-right">@linea.Esperada</td><td class="p-3"><input @bind="linea.Recibida" type="number" min="0" max="@linea.Esperada" step="1" class="w-full rounded border border-slate-300 p-2" /></td><td class="p-3"><input @bind="linea.Observacion" class="w-full rounded border border-slate-300 p-2" placeholder="Faltante, avería..." /></td></tr> }</tbody></table></div>
-            <div class="mt-6 flex justify-end gap-3"><a href="/inventario/compras/@Id" class="rounded-lg border border-slate-300 px-4 py-2 text-sm">Cancelar</a><button @onclick="Guardar" disabled="@Guardando" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60">@(Guardando ? "Registrando..." : "Registrar recepción")</button></div>
+            <div class="grid gap-4 md:grid-cols-2">
+                <div>
+                    <label class="mb-1 block text-sm font-medium">Bodega destino</label>
+                    <select @bind="BodegaId" class="w-full rounded-lg border border-slate-300 p-2 text-sm">
+                        <option value="0">Seleccione una bodega</option>
+                        @foreach (var bodega in ListaBodegas.Where(b => b.IsActive)) { <option value="@bodega.Id">@bodega.Name</option> }
+                    </select>
+                </div>
+                <div>
+                    <label class="mb-1 block text-sm font-medium">Guía / remisión</label>
+                    <input @bind="Guia" class="w-full rounded-lg border border-slate-300 p-2 text-sm" />
+                </div>
+            </div>
+            <label class="mt-4 mb-1 block text-sm font-medium">Observaciones</label>
+            <textarea @bind="Observaciones" class="w-full rounded-lg border border-slate-300 p-2 text-sm" rows="2"></textarea>
+
+            <div class="mt-6 space-y-4">
+                @foreach (var linea in Lineas)
+                {
+                    <div class="rounded-lg border border-slate-200">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-4 py-3">
+                            <div>
+                                <div class="font-medium text-slate-800">@linea.Nombre <span class="text-xs font-normal text-slate-500">@linea.Sku</span></div>
+                                @if (!string.IsNullOrWhiteSpace(linea.Atributos))
+                                {
+                                    <div class="text-xs text-slate-500">@linea.Atributos</div>
+                                }
+                                <div class="mt-1 flex gap-1">
+                                    @if (linea.RequiereSerial) { <span class="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] text-indigo-800">Serial/IMEI</span> }
+                                    @if (linea.EsPerecedero) { <span class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800">Perecedero</span> }
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-4 text-sm">
+                                <span class="text-slate-500">Pedido: <strong class="text-slate-700">@linea.Esperada.ToString("0.##")</strong></span>
+                                <div>
+                                    <label class="mr-2 text-xs text-slate-500">Recibido</label>
+                                    <input @bind="linea.Recibida" type="number" min="0" max="@linea.Esperada" step="1" class="w-24 rounded border border-slate-300 p-2" />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="grid gap-4 p-4 md:grid-cols-2">
+                            @if (linea.RequiereSerial)
+                            {
+                                <div class="md:col-span-2">
+                                    <label class="mb-1 block text-sm font-medium text-slate-700">Seriales / IMEI recibidos</label>
+                                    <textarea @bind="linea.SerialesTexto" @bind:event="oninput" rows="4" class="w-full rounded-lg border border-slate-300 p-2 text-sm font-mono" placeholder="Un serial/IMEI por línea o separados por coma"></textarea>
+                                    <p class="mt-1 text-xs @(linea.Seriales.Count == linea.Recibida ? "text-emerald-600" : "text-amber-700")">
+                                        Seriales capturados: @linea.Seriales.Count / @linea.Recibida.ToString("0") (obligatorio uno por unidad).
+                                    </p>
+                                </div>
+                            }
+                            @if (linea.EsPerecedero)
+                            {
+                                <div>
+                                    <label class="mb-1 block text-sm font-medium text-slate-700">Lote</label>
+                                    <input @bind="linea.Lote" class="w-full rounded-lg border border-slate-300 p-2 text-sm" />
+                                </div>
+                                <div>
+                                    <label class="mb-1 block text-sm font-medium text-slate-700">Fecha de vencimiento</label>
+                                    <input @bind="linea.FechaVencimiento" type="date" class="w-full rounded-lg border border-slate-300 p-2 text-sm" />
+                                </div>
+                            }
+                            else
+                            {
+                                <div>
+                                    <label class="mb-1 block text-sm font-medium text-slate-700">Lote (opcional)</label>
+                                    <input @bind="linea.Lote" class="w-full rounded-lg border border-slate-300 p-2 text-sm" />
+                                </div>
+                                <div>
+                                    <label class="mb-1 block text-sm font-medium text-slate-700">Ubicación física</label>
+                                    <input @bind="linea.UbicacionFisica" class="w-full rounded-lg border border-slate-300 p-2 text-sm" placeholder="Ej. Estante A-3" />
+                                </div>
+                            }
+                            @if (linea.EsPerecedero)
+                            {
+                                <div>
+                                    <label class="mb-1 block text-sm font-medium text-slate-700">Ubicación física</label>
+                                    <input @bind="linea.UbicacionFisica" class="w-full rounded-lg border border-slate-300 p-2 text-sm" placeholder="Ej. Estante A-3" />
+                                </div>
+                            }
+                            <div class="@(linea.EsPerecedero ? "" : "md:col-span-2")">
+                                <label class="mb-1 block text-sm font-medium text-slate-700">Novedad de la línea</label>
+                                <input @bind="linea.Observacion" class="w-full rounded-lg border border-slate-300 p-2 text-sm" placeholder="Faltante, avería..." />
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <div class="mt-6 flex justify-end gap-3">
+                <a href="/inventario/compras/@Id" class="rounded-lg border border-slate-300 px-4 py-2 text-sm">Cancelar</a>
+                <button @onclick="Guardar" disabled="@Guardando" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60">@(Guardando ? "Registrando..." : "Registrar recepción")</button>
+            </div>
         </div>
     }
 </div>

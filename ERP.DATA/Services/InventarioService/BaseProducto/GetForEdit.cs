@@ -67,7 +67,8 @@ public partial class ProductoBaseManager
                     v.CostoUnitario,
                     v.Stocks.Sum(s => s.CurrentStock),
                     v.Stocks.Sum(s => s.StockMinimo),
-                    v.Status == ProductoVarianteStatus.Active
+                    v.Status == ProductoVarianteStatus.Active,
+                    v.CodigoProveedor
                 ))
                 .ToList()
         );

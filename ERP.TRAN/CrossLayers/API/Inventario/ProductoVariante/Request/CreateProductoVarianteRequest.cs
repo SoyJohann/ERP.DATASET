@@ -12,6 +12,9 @@ public sealed class CreateProductoVarianteRequest : IValidatableRequest
     [MaxLength(50)]
     public string? CodigoBarras { get; set; }
 
+    [MaxLength(100)]
+    public string? CodigoProveedor { get; set; }
+
     [MaxLength(50)]
     public string? Lote { get; set; }
 

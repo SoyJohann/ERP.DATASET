@@ -118,6 +118,7 @@ public sealed class UpdateProductoVarianteRequest
     public string CodigoVariante { get; set; } = null!;
     public string? CodigoBarras { get; set; }
     public string? Atributos { get; set; }
+    public string? CodigoProveedor { get; set; }
     public decimal? PrecioVenta { get; set; }
     public decimal? CostoUnitario { get; set; }
     public bool Activo { get; set; } = true;

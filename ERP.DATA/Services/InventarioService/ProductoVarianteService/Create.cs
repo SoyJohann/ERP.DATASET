@@ -66,6 +66,7 @@ public partial class ProductVariantService
                 Status = ProductoVarianteStatus.Active,
                 CodigoBarras = request.CodigoBarras,
                 Atributos = request.Atributos,
+                CodigoProveedor = string.IsNullOrWhiteSpace(request.CodigoProveedor) ? null : request.CodigoProveedor.Trim(),
                 PrecioVenta = request.PrecioVenta,
                 CostoUnitario = request.CostoUnitario,
                 CreatedAt = DateTime.UtcNow,

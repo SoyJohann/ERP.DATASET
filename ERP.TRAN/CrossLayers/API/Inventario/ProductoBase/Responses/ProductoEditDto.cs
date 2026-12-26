@@ -45,5 +45,6 @@ public sealed record ProductoVarianteEditDto(
     decimal? CostoUnitario,
     int Stock,
     int StockMinimo,
-    bool Activo
+    bool Activo,
+    string? CodigoProveedor = null
 );

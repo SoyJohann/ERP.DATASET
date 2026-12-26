@@ -1,5 +1,6 @@
 using ERP.TRAN.CrossLayers.Core.Agreggates.Payments;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos;
+using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Compras.Recepciones;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.WarehouseInventory;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Sales;
@@ -188,6 +189,51 @@ public partial class MainDataContext
             entity.Property(e => e.CreatedAt).IsRequired();
             entity.Property(e => e.CreatedBy).IsRequired();
             entity.Property(e => e.UpdatedAt).IsRequired(false);
+        });
+
+        modelBuilder.Entity<ProductoVariante>(entity =>
+        {
+            entity.Property(v => v.CodigoProveedor).HasMaxLength(100);
+            entity.HasIndex(v => v.CodigoProveedor);
+        });
+
+        modelBuilder.Entity<UnidadRecepcionCompra>(entity =>
+        {
+            entity.ToTable("UnidadesRecepcionCompra");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.SerialNumber).HasMaxLength(200).IsRequired();
+            entity.HasIndex(e => e.SerialNumber);
+            entity.HasIndex(e => e.RecepcionCompraId);
+
+            entity.HasOne(e => e.RecepcionCompra)
+                .WithMany(r => r.Unidades)
+                .HasForeignKey(e => e.RecepcionCompraId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.DetalleRecepcionCompra)
+                .WithMany(d => d.Unidades)
+                .HasForeignKey(e => e.DetalleRecepcionCompraId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.DetalleOrdenCompra)
+                .WithMany()
+                .HasForeignKey(e => e.DetalleOrdenCompraId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(e => e.ProductoVariante)
+                .WithMany()
+                .HasForeignKey(e => e.ProductoVarianteId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(e => e.QualityReview)
+                .WithMany(q => q.UnidadesRecepcionadas)
+                .HasForeignKey(e => e.QualityReviewId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.UnidadProducto)
+                .WithMany()
+                .HasForeignKey(e => e.UnidadProductoId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

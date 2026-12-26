@@ -160,4 +160,93 @@ public class ProductosTests : IntegrationTestBase
         Assert.True(busqueda.IsSuccess, busqueda.Error?.Message);
         Assert.Contains(busqueda.Value!, p => p.ProductoVarianteId == varianteIds[0]);
     }
+
+    [Fact]
+    public async Task CrearVarianteRapida_AgregaSkuAProductoExistenteYBuscablePorCodigoProveedor()
+    {
+        await using var sesion = ErpTestSession.Create(Ids.AdminId);
+        var sufijo = Guid.NewGuid().ToString("N")[..6];
+        var sku = $"RAPIDA-{sufijo}".ToUpper();
+        var codigoProveedor = $"PROV-{sufijo}".ToUpper();
+
+        var creada = await sesion.Productos.CrearVarianteRapidaAsync(new CrearVarianteRapidaRequest
+        {
+            ProductoBaseId = Ids.SimpleProductBaseId,
+            Sku = sku.ToLower(),
+            Atributos = "Color: Azul",
+            CodigoBarras = $"BC-{sufijo}",
+            CodigoProveedor = codigoProveedor.ToLower(),
+            PrecioVenta = 27_000m,
+            CostoUnitario = 12_000m
+        }, CancellationToken.None);
+
+        Assert.NotNull(creada.Id);
+        Assert.Equal(sku, creada.CodigoVariante);
+        Assert.Equal(codigoProveedor, creada.CodigoProveedor?.ToUpperInvariant());
+
+        var varianteDb = await sesion.Db.ProductoVariantes.AsNoTracking().SingleAsync(v => v.Id == creada.Id);
+        Assert.Equal(Ids.SimpleProductBaseId, varianteDb.ProductoBaseId);
+        Assert.Equal(ProductoVarianteStatus.Active, varianteDb.Status);
+        Assert.Equal(codigoProveedor, varianteDb.CodigoProveedor?.ToUpperInvariant());
+
+        var request = new ListProductRequest(1, 20);
+        var porProveedor = (await sesion.Productos.ListAsync(
+            request, codigoProveedor.ToLower(), null, null, CancellationToken.None)).ToList();
+        Assert.Contains(porProveedor, p => p.Id == Ids.SimpleProductBaseId);
+
+        var enPos = await sesion.Ventas.SearchProductsForPosAsync(codigoProveedor.ToLower(), null, Ids.WarehouseId);
+        Assert.True(enPos.IsSuccess, enPos.Error?.Message);
+        Assert.Contains(enPos.Value!, p => p.ProductoVarianteId == creada.Id);
+
+        var duplicado = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            sesion.Productos.CrearVarianteRapidaAsync(new CrearVarianteRapidaRequest
+            {
+                ProductoBaseId = Ids.SimpleProductBaseId,
+                Sku = sku
+            }, CancellationToken.None));
+        Assert.Contains("SKU", duplicado.Message);
+    }
+
+    [Fact]
+    public async Task CrearProductoRapido_CreaBaseYPrimeraVarianteConMinimoYProveedor()
+    {
+        await using var sesion = ErpTestSession.Create(Ids.AdminId);
+        var sufijo = Guid.NewGuid().ToString("N")[..6];
+        var codigo = $"IP17-{sufijo}".ToUpper();
+        var sku = $"IP17-{sufijo}-NEG-256".ToUpper();
+        var codigoProveedor = $"APPLE-{sufijo}".ToUpper();
+
+        var creada = await sesion.Productos.CrearProductoRapidoAsync(new CrearProductoRapidoRequest
+        {
+            Codigo = codigo.ToLower(),
+            Nombre = "iPhone 17 prueba",
+            RequiereSerial = true,
+            PrecioVenta = 4_500_000m,
+            CostoUnitario = 3_900_000m,
+            ProveedorId = Ids.SupplierId,
+            Sku = sku,
+            Atributos = "Color: Negro, 256GB",
+            CodigoProveedor = codigoProveedor
+        }, CancellationToken.None);
+
+        Assert.NotNull(creada.Id);
+
+        sesion.Db.ChangeTracker.Clear();
+
+        var baseDb = await sesion.Db.ProductoBase.AsNoTracking()
+            .Include(p => p.Proveedores)
+            .SingleAsync(p => p.Code == codigo);
+        Assert.Equal("iPhone 17 prueba", baseDb.Name);
+        Assert.True(baseDb.RequiereSerial);
+        Assert.Equal(ProductoBaseStatus.Active, baseDb.BaseStatus);
+        Assert.Equal(Ids.SupplierId, baseDb.SupplierId);
+        Assert.Contains(baseDb.Proveedores, pp => pp.ProveedorId == Ids.SupplierId &&
+            pp.CodigoProveedor == codigoProveedor);
+
+        var varianteDb = await sesion.Db.ProductoVariantes.AsNoTracking().SingleAsync(v => v.Id == creada.Id);
+        Assert.Equal(baseDb.Id, varianteDb.ProductoBaseId);
+        Assert.Equal(sku, varianteDb.SKU);
+        Assert.Equal(codigoProveedor, varianteDb.CodigoProveedor?.ToUpperInvariant());
+        Assert.Equal(4_500_000m, varianteDb.PrecioVenta);
+    }
 }

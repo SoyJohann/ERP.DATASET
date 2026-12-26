@@ -151,6 +151,7 @@ public partial class SaleService
                         (v.ProductoBase.Marca != null && v.ProductoBase.Marca.Nombre.ToLower().Contains(cleanQuery)) ||
                         (v.SKU != null && v.SKU.ToLower().Contains(cleanQuery)) ||
                         (v.CodigoBarras != null && v.CodigoBarras.ToLower().Contains(cleanQuery)) ||
+                        (v.CodigoProveedor != null && v.CodigoProveedor.ToLower().Contains(cleanQuery)) ||
                         (v.Atributos != null && v.Atributos.ToLower().Contains(cleanQuery)) ||
                         v.UnidadesFisicas.Any(u => u.SerialNumber.ToLower().Contains(cleanQuery)));
                 }

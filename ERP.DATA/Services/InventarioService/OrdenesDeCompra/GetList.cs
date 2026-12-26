@@ -112,7 +112,12 @@ public partial class OrdenesDeCompraManager
                 d.CostoUnitario,
                 d.Descuento,
                 d.Impuesto,
-                d.Total
+                d.Total,
+                d.ProductoVariante?.Atributos,
+                d.ProductoVariante?.PrecioVenta ?? d.ProductoVariante?.ProductoBase?.PrecioVenta,
+                d.ProductoVariante?.ProductoBase?.RequiereSerial ?? false,
+                d.ProductoVariante?.ProductoBase?.EsPerecedero ?? false,
+                d.ProductoVariante?.ProductoBaseId
             )).ToList() ?? new(),
             oc.Observaciones?.OrderByDescending(o => o.Fecha).Select(c => new OrdenCompraComentarioDto(
                 c.Id,

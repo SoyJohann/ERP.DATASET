@@ -85,6 +85,9 @@ public partial class ProductoBaseManager
             variante.Atributos = string.IsNullOrWhiteSpace(varianteRequest.Atributos)
                 ? null
                 : varianteRequest.Atributos.Trim();
+            variante.CodigoProveedor = string.IsNullOrWhiteSpace(varianteRequest.CodigoProveedor)
+                ? null
+                : varianteRequest.CodigoProveedor.Trim();
             variante.PrecioVenta = varianteRequest.PrecioVenta;
             variante.CostoUnitario = varianteRequest.CostoUnitario;
             variante.Status = varianteRequest.Activo

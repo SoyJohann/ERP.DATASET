@@ -24,9 +24,28 @@ public partial class OrdenesDeCompraManager
             if (proveedor == null)
                 return Result<OrdenCompraDetailDto>.Failure(Error.Failure("OrdenCompra.ProveedorNotFound", "El proveedor especificado no existe."));
 
+            var varianteIds = request.Detalles.Select(d => d.ProductoVarianteId).Distinct().ToList();
+            var variantes = await _context.ProductoVariantes
+                .Include(v => v.ProductoBase)
+                .AsNoTracking()
+                .Where(v => varianteIds.Contains(v.Id))
+                .ToDictionaryAsync(v => v.Id, cancellationToken);
+
+            var faltantes = varianteIds.Where(id => !variantes.ContainsKey(id)).ToList();
+            if (faltantes.Count > 0)
+                return Result<OrdenCompraDetailDto>.Failure(Error.Failure("OrdenCompra.VariantNotFound",
+                    $"No existe la variante de producto #{faltantes[0]}."));
+
+            foreach (var (detalle, index) in request.Detalles.Select((d, i) => (d, i)))
+            {
+                var variante = variantes[detalle.ProductoVarianteId];
+                if (variante.ProductoBase.RequiereSerial && decimal.Truncate(detalle.Cantidad) != detalle.Cantidad)
+                    return Result<OrdenCompraDetailDto>.Failure(Error.Validation("OrdenCompra.SerializedIntegerQuantity",
+                        $"Detalle {index + 1}: la variante '{variante.SKU}' requiere serial y la cantidad debe ser un número entero."));
+            }
+
             var user = await userManager.GetUserAuthenticate();
 
-            
             var ordenCompra = new OrdenCompra
             {
                 ProveedorId = request.ProveedorId,
@@ -63,26 +82,35 @@ public partial class OrdenesDeCompraManager
             var dto = new OrdenCompraDetailDto(
                 ordenCompra.Id,
                 proveedor.Id,
-                proveedor.Name, // Usamos la variable proveedor en lugar de ordenCompra.Proveedor
-                ordenCompra.Status.ToString(), // O Status.GetDisplayName() si prefieres
+                proveedor.Name,
+                ordenCompra.Status.ToString(),
                 ordenCompra.Status.GetDisplayName(),
                 ordenCompra.Fecha,
                 ordenCompra.Subtotal,
                 ordenCompra.Impuestos,
                 ordenCompra.Total,
-                null, // RecepcionId (al crearse, aún no tiene recepción)
-                null, // QualityReviewId (al crearse, aún no tiene control de calidad)
-                ordenCompra.Detalles.Select(d => new DetalleOrdenCompraDto(
-                    d.Id,
-                    d.ProductoVarianteId,
-                    d.ProductoVariante?.ProductoBase?.Name, // Asegúrate de incluir .Include si necesitas esto, o déjalo null/vacío al crear
-                    d.ProductoVariante?.SKU,
-                    d.Cantidad,
-                    d.CostoUnitario,
-                    d.Descuento,
-                    d.Impuesto,
-                    d.Total
-                )).ToList(),
+                null,
+                null,
+                ordenCompra.Detalles.Select(d =>
+                {
+                    var v = variantes[d.ProductoVarianteId];
+                    return new DetalleOrdenCompraDto(
+                        d.Id,
+                        d.ProductoVarianteId,
+                        v.ProductoBase.Name,
+                        v.SKU,
+                        d.Cantidad,
+                        d.CostoUnitario,
+                        d.Descuento,
+                        d.Impuesto,
+                        d.Total,
+                        v.Atributos,
+                        v.PrecioVenta ?? v.ProductoBase.PrecioVenta,
+                        v.ProductoBase.RequiereSerial,
+                        v.ProductoBase.EsPerecedero,
+                        v.ProductoBase.Id
+                    );
+                }).ToList(),
                 ordenCompra.Observaciones.Select(c => new OrdenCompraComentarioDto(
                     c.Id,
                     c.Texto,

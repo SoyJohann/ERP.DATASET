@@ -62,33 +62,9 @@ internal static class StockHelper
                            $"El serial '{serialNumber}' no está disponible " +
                            $"en la bodega especificada.");
 
-            var unidadMasAntigua = await context.UnidadesProductos
-                .Where(u => u.ProductoVarianteId == productoVarianteId &&
-                            u.BodegaId == warehouseId &&
-                            u.Status == UnidadProductoStatus.Available)
-                .OrderBy(u => u.CreatedAt)
-                .FirstOrDefaultAsync(cancellationToken);
-
-            bool ventaFueraDeOrdenFifo = unidadMasAntigua != null && unidadMasAntigua.Id != unidad.Id;
-
-            // ==========================================
-            // VALIDACIÓN DE PARÁMETRO: FIFO Estricto
-            // ==========================================
-            if (ventaFueraDeOrdenFifo)
-            {
-                // Consultamos el parámetro global de la empresa/sistema
-                var parametros = await context.Parametros.AsNoTracking().FirstOrDefaultAsync(cancellationToken);
-                bool forzarFifoEstricto = parametros?.ForzarFifoEstricto ?? false;
-
-                if (forzarFifoEstricto)
-                {
-                    throw new InvalidOperationException(
-                        $"No se puede despachar el serial '{serialNumber}'. " +
-                        $"Por políticas de FIFO estricto de la empresa, debe despachar primero " +
-                        $"el serial más antiguo disponible ('{unidadMasAntigua!.SerialNumber}', ingresado el {unidadMasAntigua.CreatedAt:yyyy-MM-dd}).");
-                }
-            }
-
+            // La validación de orden FIFO se resuelve a nivel de venta completa
+            // en SaleService.CreateAsync (permite vender varias unidades y
+            // completar automáticamente las restantes por FIFO).
             unidad.Status = UnidadProductoStatus.Sold;
             unidad.UpdatedAt = DateTime.UtcNow;
             unidad.UpdatedBy = createdBy;
@@ -107,13 +83,6 @@ internal static class StockHelper
             var observacionesSerial = saleId.HasValue
                 ? $"Venta #{saleId}"
                 : motivo;
-
-            if (ventaFueraDeOrdenFifo)
-            {
-                observacionesSerial += $" | Advertencia FIFO: se despachó el serial '{serialNumber}' " +
-                                       $"en vez del más antiguo disponible (serial '{unidadMasAntigua!.SerialNumber}', " +
-                                       $"ingresado el {unidadMasAntigua.CreatedAt:yyyy-MM-dd}).";
-            }
 
             var movimientoSerial = new Movement
             {

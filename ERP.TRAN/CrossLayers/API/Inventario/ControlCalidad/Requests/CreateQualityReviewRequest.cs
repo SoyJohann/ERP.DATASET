@@ -16,6 +16,19 @@ public class QualityReviewItemRequest
     public decimal CantidadAprobada { get; set; }
     public decimal CantidadRechazada { get; set; }
     public string? MotivoRechazo { get; set; }
+
+    /// <summary>
+    /// Decisiones por unidad/serial para productos serializados.
+    /// Para productos no serializados se mantiene la aprobación/rechazo por cantidad.
+    /// </summary>
+    public List<QualityReviewUnitRequest>? Unidades { get; set; }
+}
+
+public class QualityReviewUnitRequest
+{
+    public int UnidadRecepcionCompraId { get; set; }
+    public bool Aprobada { get; set; }
+    public string? MotivoRechazo { get; set; }
 }
 
 public class AprobarQualityReviewRequest

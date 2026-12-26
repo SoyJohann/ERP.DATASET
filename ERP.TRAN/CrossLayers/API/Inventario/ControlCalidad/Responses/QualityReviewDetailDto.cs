@@ -21,5 +21,16 @@ public record QualityReviewItemDto(
     decimal CantidadRecibida,
     decimal CantidadAprobada,
     decimal CantidadRechazada,
-    string? MotivoRechazo
+    string? MotivoRechazo,
+    int DetalleOrdenCompraId = 0,
+    List<QualityReviewUnitDto>? Unidades = null
+);
+
+public record QualityReviewUnitDto(
+    int UnidadRecepcionCompraId,
+    string SerialNumber,
+    string Estado,
+    string EstadoDisplay,
+    string? MotivoRechazo,
+    int? UnidadProductoId
 );

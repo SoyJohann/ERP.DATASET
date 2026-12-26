@@ -89,7 +89,7 @@
                 <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
                     <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
                         <h2 class="font-bold text-slate-800">Líneas de la Orden</h2>
-                        <span class="text-sm font-semibold text-slate-600">Total: @Orden.Total.ToString("C")</span>
+                        <span class="text-sm font-semibold text-slate-600">Total: @FormatCurrency(Orden.Total)</span>
                     </div>
                     <table class="w-full text-left border-collapse">
                         <thead>
@@ -97,6 +97,7 @@
                                 <th class="p-4 font-semibold">Producto</th>
                                 <th class="p-4 font-semibold text-right">Cant.</th>
                                 <th class="p-4 font-semibold text-right">Costo Unit.</th>
+                                <th class="p-4 font-semibold text-right">Precio Venta</th>
                                 <th class="p-4 font-semibold text-right">Desc.</th>
                                 <th class="p-4 font-semibold text-right">Total</th>
                             </tr>
@@ -107,27 +108,32 @@
                                 <tr>
                                     <td class="p-4">
                                         <div class="font-medium text-slate-800">@d.ProductoNombre</div>
-                                        <div class="text-xs text-slate-500">SKU: @d.SKU</div>
+                                        <div class="text-xs text-slate-500">SKU: @d.SKU@(string.IsNullOrWhiteSpace(d.Atributos) ? "" : $" · {d.Atributos}")</div>
+                                        <div class="mt-1 flex flex-wrap gap-1">
+                                            @if (d.RequiereSerial) { <span class="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] text-indigo-800">Serial/IMEI</span> }
+                                            @if (d.EsPerecedero) { <span class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800">Perecedero</span> }
+                                        </div>
                                     </td>
                                     <td class="p-4 text-right font-medium">@d.Cantidad.ToString("0.##")</td>
-                                    <td class="p-4 text-right">@d.CostoUnitario.ToString("C")</td>
-                                    <td class="p-4 text-right text-red-500">@d.Descuento.ToString("C")</td>
-                                    <td class="p-4 text-right font-bold text-slate-800">@d.Total.ToString("C")</td>
+                                    <td class="p-4 text-right">@FormatCurrency(d.CostoUnitario)</td>
+                                    <td class="p-4 text-right">@(d.PrecioVenta.HasValue ? FormatCurrency(d.PrecioVenta.Value) : "—")</td>
+                                    <td class="p-4 text-right text-red-500">@FormatCurrency(d.Descuento)</td>
+                                    <td class="p-4 text-right font-bold text-slate-800">@FormatCurrency(d.Total)</td>
                                 </tr>
                             }
                         </tbody>
                         <tfoot class="bg-slate-50 text-sm">
                             <tr>
-                                <td colspan="4" class="p-3 text-right text-slate-600">Subtotal:</td>
-                                <td class="p-3 text-right font-medium text-slate-800">@Orden.Subtotal.ToString("C")</td>
+                                <td colspan="5" class="p-3 text-right text-slate-600">Subtotal:</td>
+                                <td class="p-3 text-right font-medium text-slate-800">@FormatCurrency(Orden.Subtotal)</td>
                             </tr>
                             <tr>
-                                <td colspan="4" class="p-3 text-right text-slate-600">Impuestos:</td>
-                                <td class="p-3 text-right font-medium text-slate-800">@Orden.Impuestos.ToString("C")</td>
+                                <td colspan="5" class="p-3 text-right text-slate-600">Impuestos:</td>
+                                <td class="p-3 text-right font-medium text-slate-800">@FormatCurrency(Orden.Impuestos)</td>
                             </tr>
                             <tr>
-                                <td colspan="4" class="p-3 text-right font-bold text-slate-800">Total General:</td>
-                                <td class="p-3 text-right font-bold text-blue-600 text-base">@Orden.Total.ToString("C")</td>
+                                <td colspan="5" class="p-3 text-right font-bold text-slate-800">Total General:</td>
+                                <td class="p-3 text-right font-bold text-blue-600 text-base">@FormatCurrency(Orden.Total)</td>
                             </tr>
                         </tfoot>
                     </table>
@@ -161,8 +167,25 @@
                             <tbody class="divide-y divide-slate-100">
                                 @foreach (var d in Recepcion.Detalles)
                                 {
-                                    <tr>
-                                        <td class="p-3 text-slate-700">@d.ProductoNombre</td>
+                                    <tr class="align-top">
+                                        <td class="p-3 text-slate-700">
+                                            <div class="font-medium">@d.ProductoNombre <span class="text-xs font-normal text-slate-500">@d.SKU</span></div>
+                                            @if (!string.IsNullOrWhiteSpace(d.Atributos)) { <div class="text-xs text-slate-500">@d.Atributos</div> }
+                                            @if (!string.IsNullOrWhiteSpace(d.Lote)) { <div class="text-xs text-slate-500">Lote: @d.Lote</div> }
+                                            @if (d.FechaVencimiento.HasValue) { <div class="text-xs text-slate-500">Vence: @d.FechaVencimiento.Value.ToString("dd/MM/yyyy")</div> }
+                                            @if (!string.IsNullOrWhiteSpace(d.UbicacionFisica)) { <div class="text-xs text-slate-500">Ubicación: @d.UbicacionFisica</div> }
+                                            @if (d.Unidades is { Count: > 0 })
+                                            {
+                                                <div class="mt-2 flex flex-wrap gap-1">
+                                                    @foreach (var u in d.Unidades)
+                                                    {
+                                                        <span class="rounded-full px-2 py-0.5 text-[11px] font-mono @GetEstadoUnidadCss(u.Estado)" title="@GetUnidadTitle(u)">
+                                                            @u.SerialNumber
+                                                        </span>
+                                                    }
+                                                </div>
+                                            }
+                                        </td>
                                         <td class="p-3 text-right text-slate-500">@d.CantidadEsperada.ToString("0.##")</td>
                                         <td class="p-3 text-right font-bold @(d.CantidadRecibida < d.CantidadEsperada ? "text-amber-600" : "text-emerald-600")">@d.CantidadRecibida.ToString("0.##")</td>
                                     </tr>
@@ -196,8 +219,27 @@
                             <tbody class="divide-y divide-slate-100">
                                 @foreach (var d in Calidad.Items)
                                 {
-                                    <tr>
-                                        <td class="p-3 text-slate-700">@d.ProductoNombre</td>
+                                    <tr class="align-top">
+                                        <td class="p-3 text-slate-700">
+                                            <div class="font-medium">@d.ProductoNombre <span class="text-xs font-normal text-slate-500">@d.SKU</span></div>
+                                            @if (d.Unidades is { Count: > 0 })
+                                            {
+                                                <div class="mt-2 space-y-1">
+                                                    @foreach (var u in d.Unidades)
+                                                    {
+                                                        <div class="flex flex-wrap items-center gap-1 text-xs">
+                                                            <span class="font-mono text-slate-700">@u.SerialNumber</span>
+                                                            <span class="rounded-full px-2 py-0.5 @GetEstadoUnidadCss(u.Estado)">@u.EstadoDisplay</span>
+                                                            @if (!string.IsNullOrWhiteSpace(u.MotivoRechazo)) { <span class="text-red-600">· @u.MotivoRechazo</span> }
+                                                        </div>
+                                                    }
+                                                </div>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(d.MotivoRechazo) && d.Unidades is not { Count: > 0 })
+                                            {
+                                                <div class="mt-1 text-xs text-red-600">Motivo: @d.MotivoRechazo</div>
+                                            }
+                                        </td>
                                         <td class="p-3 text-right">@d.CantidadRecibida.ToString("0.##")</td>
                                         <td class="p-3 text-right font-bold text-emerald-600">@d.CantidadAprobada.ToString("0.##")</td>
                                         <td class="p-3 text-right font-bold text-red-600">@d.CantidadRechazada.ToString("0.##")</td>

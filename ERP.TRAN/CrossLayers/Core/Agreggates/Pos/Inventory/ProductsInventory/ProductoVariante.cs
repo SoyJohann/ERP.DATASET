@@ -18,6 +18,11 @@ public class ProductoVariante : EntityWithtraceability
     public string SKU { get; set; } = null!;           // Ej: POLO-ROJ-M
     public string? CodigoBarras { get; set; }
 
+    /// <summary>
+    /// Referencia/código con el que el proveedor identifica esta variante en sus facturas.
+    /// </summary>
+    public string? CodigoProveedor { get; set; }
+
     // === ATRIBUTOS DINÁMICOS ===
     public string? Atributos { get; set; }             // JSON: {"Color": "Rojo", "Talla": "M"}
 

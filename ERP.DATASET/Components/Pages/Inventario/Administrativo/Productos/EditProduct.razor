@@ -251,6 +251,7 @@
                                     <th style="min-width: 150px;">SKU</th>
                                     <th style="min-width: 140px;">Código de barras</th>
                                     <th style="min-width: 160px;">Atributos</th>
+                                    <th style="min-width: 150px;">Código proveedor</th>
                                     <th style="min-width: 130px;" class="text-end">Precio venta</th>
                                     <th style="min-width: 120px;" class="text-end">Costo</th>
                                     <th class="text-center">Stock</th>
@@ -271,6 +272,9 @@
                                         </td>
                                         <td>
                                             <input class="form-control form-control-sm" @bind="_request.Variantes[index].Atributos" placeholder="Color, talla..." />
+                                        </td>
+                                        <td>
+                                            <input class="form-control form-control-sm" @bind="_request.Variantes[index].CodigoProveedor" placeholder="Ref. factura proveedor" />
                                         </td>
                                         <td>
                                             <CurrencyInput Small="true"

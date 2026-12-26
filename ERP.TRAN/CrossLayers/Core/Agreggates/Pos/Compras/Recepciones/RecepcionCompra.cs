@@ -35,4 +35,6 @@ public class RecepcionCompra : EntityWithtraceability
     public string? Observaciones { get; set; }
 
     public ICollection<DetalleRecepcionCompra> Detalles { get; set; } = new List<DetalleRecepcionCompra>();
+
+    public ICollection<UnidadRecepcionCompra> Unidades { get; set; } = new List<UnidadRecepcionCompra>();
 }

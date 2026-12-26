@@ -340,6 +340,12 @@ namespace ERP.DATA.Migrations
                     b.Property<int>("DetalleOrdenCompraId")
                         .HasColumnType("integer");
 
+                    b.Property<DateTime?>("FechaVencimiento")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Lote")
+                        .HasColumnType("text");
+
                     b.Property<string>("ObservacionItem")
                         .HasColumnType("text");
 
@@ -348,6 +354,9 @@ namespace ERP.DATA.Migrations
 
                     b.Property<int>("RecepcionCompraId")
                         .HasColumnType("integer");
+
+                    b.Property<string>("UbicacionFisica")
+                        .HasColumnType("text");
 
                     b.HasKey("Id");
 
@@ -404,6 +413,86 @@ namespace ERP.DATA.Migrations
                     b.HasIndex("OrdenCompraId");
 
                     b.ToTable("RecepcionesDeCompra");
+                });
+
+            modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Compras.Recepciones.UnidadRecepcionCompra", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CreatedBy")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DetalleOrdenCompraId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DetalleRecepcionCompraId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Estado")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("FechaVencimiento")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Lote")
+                        .HasColumnType("text");
+
+                    b.Property<string>("MotivoRechazo")
+                        .HasColumnType("text");
+
+                    b.Property<int>("ProductoVarianteId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("QualityReviewId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RecepcionCompraId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SerialNumber")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("UbicacionFisica")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("UnidadProductoId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("UpdatedBy")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DetalleOrdenCompraId");
+
+                    b.HasIndex("DetalleRecepcionCompraId");
+
+                    b.HasIndex("ProductoVarianteId");
+
+                    b.HasIndex("QualityReviewId");
+
+                    b.HasIndex("RecepcionCompraId");
+
+                    b.HasIndex("SerialNumber");
+
+                    b.HasIndex("UnidadProductoId");
+
+                    b.ToTable("UnidadesRecepcionCompra", (string)null);
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventario.ProductsInventory.Category", b =>
@@ -908,6 +997,10 @@ namespace ERP.DATA.Migrations
                     b.Property<string>("CodigoBarras")
                         .HasColumnType("text");
 
+                    b.Property<string>("CodigoProveedor")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<decimal?>("CostoUnitario")
                         .HasColumnType("numeric");
 
@@ -940,6 +1033,8 @@ namespace ERP.DATA.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CodigoProveedor");
 
                     b.HasIndex("ProductoBaseId");
 
@@ -2145,6 +2240,55 @@ namespace ERP.DATA.Migrations
                     b.Navigation("OrdenCompra");
                 });
 
+            modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Compras.Recepciones.UnidadRecepcionCompra", b =>
+                {
+                    b.HasOne("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Compras.DetalleOrdenCompra", "DetalleOrdenCompra")
+                        .WithMany()
+                        .HasForeignKey("DetalleOrdenCompraId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Compras.Recepciones.DetalleRecepcionCompra", "DetalleRecepcionCompra")
+                        .WithMany("Unidades")
+                        .HasForeignKey("DetalleRecepcionCompraId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory.ProductoVariante", "ProductoVariante")
+                        .WithMany()
+                        .HasForeignKey("ProductoVarianteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.QualityReviews.QualityReview", "QualityReview")
+                        .WithMany("UnidadesRecepcionadas")
+                        .HasForeignKey("QualityReviewId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Compras.Recepciones.RecepcionCompra", "RecepcionCompra")
+                        .WithMany("Unidades")
+                        .HasForeignKey("RecepcionCompraId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory.UnidadProducto", "UnidadProducto")
+                        .WithMany()
+                        .HasForeignKey("UnidadProductoId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("DetalleOrdenCompra");
+
+                    b.Navigation("DetalleRecepcionCompra");
+
+                    b.Navigation("ProductoVariante");
+
+                    b.Navigation("QualityReview");
+
+                    b.Navigation("RecepcionCompra");
+
+                    b.Navigation("UnidadProducto");
+                });
+
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.AuditoriasInventary.Audit", b =>
                 {
                     b.HasOne("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory.ProductoBase", "Product")
@@ -2624,9 +2768,16 @@ namespace ERP.DATA.Migrations
                     b.Navigation("Observaciones");
                 });
 
+            modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Compras.Recepciones.DetalleRecepcionCompra", b =>
+                {
+                    b.Navigation("Unidades");
+                });
+
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Compras.Recepciones.RecepcionCompra", b =>
                 {
                     b.Navigation("Detalles");
+
+                    b.Navigation("Unidades");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventario.ProductsInventory.Category", b =>
@@ -2695,6 +2846,8 @@ namespace ERP.DATA.Migrations
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.QualityReviews.QualityReview", b =>
                 {
                     b.Navigation("Detalles");
+
+                    b.Navigation("UnidadesRecepcionadas");
                 });
 
             modelBuilder.Entity("ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Sales.PosShift", b =>

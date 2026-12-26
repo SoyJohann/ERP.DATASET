@@ -25,7 +25,12 @@ public record DetalleOrdenCompraDto(
     decimal CostoUnitario,
     decimal Descuento,
     decimal Impuesto,
-    decimal Total
+    decimal Total,
+    string? Atributos = null,
+    decimal? PrecioVenta = null,
+    bool RequiereSerial = false,
+    bool EsPerecedero = false,
+    int? ProductoBaseId = null
 );
 
 public record OrdenCompraComentarioDto(

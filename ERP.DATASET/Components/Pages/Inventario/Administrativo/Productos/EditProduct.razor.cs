@@ -99,6 +99,7 @@ public partial class EditProduct
                     CodigoVariante = v.SKU,
                     CodigoBarras = v.CodigoBarras,
                     Atributos = v.Atributos,
+                    CodigoProveedor = v.CodigoProveedor,
                     PrecioVenta = v.PrecioVenta,
                     CostoUnitario = v.CostoUnitario,
                     Activo = v.Activo

@@ -26,9 +26,10 @@ public class RegistrarMovimientoEntradaRequest : IValidatableRequest
     public int? ReferenciaId { get; set; }
     public string? ReferenciaTipo { get; set; } // 'compra', 'traslado', 'ajuste_manual', etc.
 
-    // Lote / Vencimiento
+    // Lote / Vencimiento / Ubicación
     public string? Lote { get; set; }
     public DateTime? FechaVencimiento { get; set; }
+    public string? UbicacionFisica { get; set; }
 
     // Motivo y Observaciones
     public string Motivo { get; set; } = "Entrada de inventario";

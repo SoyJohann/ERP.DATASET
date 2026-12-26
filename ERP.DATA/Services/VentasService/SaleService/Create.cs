@@ -1,11 +1,13 @@
 using ERP.DATA.Services.CajaService;
 using ERP.TRAN.CrossLayers.API.Base.ResultPattern;
+using ERP.TRAN.CrossLayers.API.Inventario.UnidadProducto.Enums;
 using ERP.TRAN.CrossLayers.API.Pos.Payments.Enums;
 using ERP.TRAN.CrossLayers.API.Pos.Sales.Enums;
 using ERP.TRAN.CrossLayers.API.Pos.Sales.Requests;
 using ERP.TRAN.CrossLayers.API.Pos.Sales.Responses;
 using ERP.TRAN.CrossLayers.API.Pos.Shifts.Enums;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Payments;
+using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Sales;
 using ERP.TRAN.CrossLayers.Core.Utilities.Base.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +16,138 @@ namespace ERP.DATA.Services.VentasService.SaleService;
 
 public partial class SaleService
 {
+    /// <summary>
+    /// Planifica las unidades físicas de las líneas serializadas de una venta.
+    /// - Valida disponibilidad y duplicados.
+    /// - Respeta FIFO estricto a nivel de la venta completa (permite vender N
+    ///   unidades y despachar las N más antiguas sin importar el orden en que
+    ///   el cajero las escanee).
+    /// - Si una línea no trae serial, o trae un serial con cantidad mayor a 1,
+    ///   completa las unidades restantes con las más antiguas disponibles.
+    /// </summary>
+    private async Task<Dictionary<int, List<string>>> PlanificarSerialesVentaAsync(
+        CreateSaleRequest request,
+        Dictionary<int, ProductoVariante> variantesPorId,
+        CancellationToken cancellationToken)
+    {
+        var asignaciones = new Dictionary<int, List<string>>();
+
+        var lineasSerializadas = request.Lines
+            .Select((line, index) => (line, index))
+            .Where(x => variantesPorId[x.line.ProductoVarianteId].ProductoBase.RequiereSerial)
+            .GroupBy(x => x.line.ProductoVarianteId);
+
+        var parametros = await context.Parametros.AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+        bool forzarFifoEstricto = parametros?.ForzarFifoEstricto ?? false;
+
+        foreach (var grupo in lineasSerializadas)
+        {
+            var variante = variantesPorId[grupo.Key];
+            var totalSolicitado = grupo.Sum(x => x.line.Quantity);
+            if (totalSolicitado <= 0)
+                throw new InvalidOperationException(
+                    $"La cantidad para '{variante.ProductoBase.Name}' debe ser mayor a cero.");
+
+            var disponibles = await context.UnidadesProductos
+                .AsNoTracking()
+                .Where(u => u.ProductoVarianteId == variante.Id &&
+                            u.BodegaId == request.WarehouseId &&
+                            u.Status == UnidadProductoStatus.Available)
+                .OrderBy(u => u.CreatedAt)
+                .ThenBy(u => u.Id)
+                .Select(u => new { u.SerialNumber, u.CreatedAt })
+                .ToListAsync(cancellationToken);
+
+            if (totalSolicitado > disponibles.Count)
+                throw new InvalidOperationException(
+                    $"No hay suficientes unidades serializadas disponibles para '{variante.ProductoBase.Name}'. " +
+                    $"Disponible: {disponibles.Count}, solicitado: {totalSolicitado}.");
+
+            // Seriales explícitos de todas las líneas de esta variante (se reservan
+            // antes de completar las líneas automáticas para no asignarlos dos veces).
+            var serialesExplicitos = new List<string>();
+            var serialExplicitoPorLinea = new Dictionary<int, string>();
+            foreach (var (line, index) in grupo)
+            {
+                var raw = line.SerialNumber?.Trim();
+                if (string.IsNullOrWhiteSpace(raw))
+                    continue;
+
+                if (serialesExplicitos.Any(s => string.Equals(s, raw, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException(
+                        $"El serial '{raw}' está repetido en la venta.");
+
+                var disponible = disponibles
+                    .FirstOrDefault(u => string.Equals(u.SerialNumber, raw, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException(
+                        $"El serial '{raw}' no está disponible en la bodega especificada.");
+
+                serialesExplicitos.Add(disponible.SerialNumber);
+                serialExplicitoPorLinea[index] = disponible.SerialNumber;
+            }
+
+            // FIFO estricto: si se venden N unidades, el conjunto debe incluir las N
+            // más antiguas disponibles (el orden interno de la venta no importa).
+            if (forzarFifoEstricto)
+            {
+                var ventanaFifo = disponibles.Take(totalSolicitado).ToList();
+                var permitidos = ventanaFifo
+                    .Select(u => u.SerialNumber)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var serial in serialesExplicitos)
+                {
+                    if (permitidos.Contains(serial))
+                        continue;
+
+                    if (totalSolicitado == 1)
+                    {
+                        var masAntigua = ventanaFifo[0];
+                        throw new InvalidOperationException(
+                            $"No se puede despachar el serial '{serial}'. " +
+                            $"Por políticas de FIFO estricto de la empresa, debe despachar primero " +
+                            $"el serial más antiguo disponible ('{masAntigua.SerialNumber}', ingresado el {masAntigua.CreatedAt:yyyy-MM-dd}).");
+                    }
+
+                    throw new InvalidOperationException(
+                        $"No se puede despachar el serial '{serial}'. " +
+                        $"Por políticas de FIFO estricto de la empresa, al vender {totalSolicitado} unidades " +
+                        $"deben despacharse primero las más antiguas disponibles: " +
+                        $"{string.Join(", ", ventanaFifo.Select(u => $"'{u.SerialNumber}'"))}.");
+                }
+            }
+
+            var colaAutomaticos = new Queue<string>(
+                disponibles
+                    .Select(u => u.SerialNumber)
+                    .Where(s => !serialesExplicitos.Contains(s, StringComparer.OrdinalIgnoreCase)));
+
+            foreach (var (line, index) in grupo.OrderBy(x => x.index))
+            {
+                var asignados = new List<string>();
+                var autoRequeridos = line.Quantity;
+
+                if (serialExplicitoPorLinea.TryGetValue(index, out var serialExplicito))
+                {
+                    asignados.Add(serialExplicito);
+                    autoRequeridos--;
+                }
+
+                for (var i = 0; i < autoRequeridos; i++)
+                {
+                    if (colaAutomaticos.Count == 0)
+                        throw new InvalidOperationException(
+                            $"No hay suficientes unidades serializadas disponibles para '{variante.ProductoBase.Name}'.");
+                    asignados.Add(colaAutomaticos.Dequeue());
+                }
+
+                asignaciones[index] = asignados;
+            }
+        }
+
+        return asignaciones;
+    }
+
     public async Task<Result<SaleDetailDto>> CreateAsync(CreateSaleRequest request, CancellationToken cancellationToken = default)
     {
         // FIX: "errors ?? ..." evita el warning CS8604 (errors puede ser null según el compilador)
@@ -111,46 +245,91 @@ public partial class SaleService
             // Lista temporal para almacenar referencias antes de construir el DTO final
             var pendingLineItems = new List<(SaleLineItem Item, string ProductName, string Sku, string? SerialNumber)>();
 
+            // 1. Obtener todas las variantes y planificar las unidades serializadas
+            // (FIFO automático para las líneas sin serial o con cantidad > 1).
+            var variantesPorId = new Dictionary<int, ProductoVariante>();
             foreach (var line in request.Lines)
             {
-                // 1. Obtener Variante y su ProductoBase de forma segura por ID de variante
+                if (variantesPorId.ContainsKey(line.ProductoVarianteId))
+                    continue;
+
                 var variante = await context.ProductoVariantes
                     .AsNoTracking()
                     .Include(v => v.ProductoBase)
                     .FirstOrDefaultAsync(v => v.Id == line.ProductoVarianteId, cancellationToken)
                     ?? throw new InvalidOperationException($"La variante con ID #{line.ProductoVarianteId} no existe.");
+                variantesPorId[line.ProductoVarianteId] = variante;
+            }
 
-                // Validación estricta según RequiereSerial de ProductoBase
-                string? serialNumberAUsar;
-                int qty;
+            var serialesPlanificados = await PlanificarSerialesVentaAsync(request, variantesPorId, cancellationToken);
 
-                if (variante.ProductoBase.RequiereSerial)
-                {
-                    if (string.IsNullOrWhiteSpace(line.SerialNumber))
-                        throw new InvalidOperationException($"El producto '{variante.ProductoBase.Name}' requiere número de serial / IMEI para la venta.");
+            for (var lineIndex = 0; lineIndex < request.Lines.Count; lineIndex++)
+            {
+                var line = request.Lines[lineIndex];
+                var variante = variantesPorId[line.ProductoVarianteId];
 
-                    serialNumberAUsar = line.SerialNumber.Trim();
-                    qty = 1;
-                }
-                else
-                {
-                    if (line.Quantity <= 0)
-                        throw new InvalidOperationException($"La cantidad para '{variante.ProductoBase.Name}' debe ser mayor a cero.");
-
-                    serialNumberAUsar = null; // Asegura que los productos sin serial pasen por FIFO real
-                    qty = line.Quantity;
-                }
+                if (line.Quantity <= 0)
+                    throw new InvalidOperationException($"La cantidad para '{variante.ProductoBase.Name}' debe ser mayor a cero.");
 
                 // Fallback de Precio y Tarifa de IVA (Variante -> ProductoBase)
                 var unitPrice = line.UnitPrice ?? (variante.PrecioVenta > 0 ? variante.PrecioVenta : variante.ProductoBase.PrecioVenta);
                 var taxRate = line.TaxRate ?? (variante.ProductoBase.ExentoIVA ? 0m : variante.ProductoBase.PorcentajeIVA);
 
+                if (variante.ProductoBase.RequiereSerial)
+                {
+                    // Cada unidad física serializada es una línea de venta independiente
+                    // (Quantity = 1) con su propio UnidadProductoId y serial real.
+                    foreach (var serialAsignado in serialesPlanificados[lineIndex])
+                    {
+                        var (movementId, unidadProductoId, costoVentaTotal) = await StockHelper.DeductInventoryAsync(
+                            context,
+                            request.WarehouseId,
+                            variante.ProductoBaseId,
+                            line.ProductoVarianteId,
+                            1,
+                            $"Venta {sale.SaleNumber}",
+                            request._CreatorAuth0Id,
+                            sale.Id,
+                            serialAsignado,
+                            cancellationToken);
+
+                        var unitSubtotal = unitPrice ?? 0m;
+                        var unitTax = Math.Round(unitSubtotal * taxRate, 2);
+                        var unitTotal = unitSubtotal + unitTax;
+
+                        var saleLine = new SaleLineItem
+                        {
+                            SaleId = sale.Id,
+                            ProductoVarianteId = line.ProductoVarianteId,
+                            UnidadProductoId = unidadProductoId,
+                            Quantity = 1,
+                            UnitPrice = unitSubtotal,
+                            TaxRate = taxRate,
+                            TaxAmount = unitTax,
+                            LineTotal = unitTotal,
+                            MovementId = movementId,
+                            CostoVentaTotal = costoVentaTotal,
+                            CreatedBy = request._CreatorAuth0Id,
+                            CreatedAt = DateTime.UtcNow
+                        };
+
+                        context.SaleLineItems.Add(saleLine);
+                        subtotal += unitSubtotal;
+                        totalTax += unitTax;
+
+                        pendingLineItems.Add((saleLine, variante.ProductoBase.Name, variante.SKU, serialAsignado));
+                    }
+
+                    continue;
+                }
+
+                // Productos no serializados: se conserva el consumo FIFO por capas.
+                var qty = line.Quantity;
                 var lineSubtotal = unitPrice * qty;
                 var lineTax = Math.Round((lineSubtotal ?? 0) * taxRate, 2);
                 var lineTotal = lineSubtotal + lineTax;
 
-                // 2. Descontar Inventario vía StockHelper (usando el ProductoBaseId de la relación real de la variante)
-                var (movementId, unidadProductoId, costoVentaTotal) = await StockHelper.DeductInventoryAsync(
+                var (movementIdNoSerial, unidadProductoIdNoSerial, costoVentaTotalNoSerial) = await StockHelper.DeductInventoryAsync(
                     context,
                     request.WarehouseId,
                     variante.ProductoBaseId,
@@ -159,31 +338,30 @@ public partial class SaleService
                     $"Venta {sale.SaleNumber}",
                     request._CreatorAuth0Id,
                     sale.Id,
-                    serialNumberAUsar,
+                    null,
                     cancellationToken);
 
-                // 3. Registrar la línea de venta
-                var saleLine = new SaleLineItem
+                var saleLineNoSerial = new SaleLineItem
                 {
                     SaleId = sale.Id,
                     ProductoVarianteId = line.ProductoVarianteId,
-                    UnidadProductoId = unidadProductoId,
+                    UnidadProductoId = unidadProductoIdNoSerial,
                     Quantity = qty,
                     UnitPrice = unitPrice ?? 0,
                     TaxRate = taxRate,
                     TaxAmount = lineTax,
                     LineTotal = lineTotal ?? 0,
-                    MovementId = movementId,
-                    CostoVentaTotal = costoVentaTotal,
+                    MovementId = movementIdNoSerial,
+                    CostoVentaTotal = costoVentaTotalNoSerial,
                     CreatedBy = request._CreatorAuth0Id,
                     CreatedAt = DateTime.UtcNow
                 };
 
-                context.SaleLineItems.Add(saleLine);
+                context.SaleLineItems.Add(saleLineNoSerial);
                 subtotal += lineSubtotal ?? 0;
                 totalTax += lineTax;
 
-                pendingLineItems.Add((saleLine, variante.ProductoBase.Name, variante.SKU, line.SerialNumber));
+                pendingLineItems.Add((saleLineNoSerial, variante.ProductoBase.Name, variante.SKU, null));
             }
 
             sale.Subtotal = subtotal;
