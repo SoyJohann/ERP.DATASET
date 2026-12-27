@@ -1,17 +1,24 @@
-﻿using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory;
+﻿using ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Requests;
+using ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Responses;
+using Microsoft.EntityFrameworkCore;
 
 namespace ERP.DATA.Services.Inventario.ProveedorService;
 
-using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventario.ProductsInventory;
-using Microsoft.EntityFrameworkCore;
-
 public partial class SupplierService
 {
-    public async Task<Proveedor?> GetProveedorById(int id, CancellationToken cancellationToken)
+    public async Task<ProveedorDetailDto?> GetProveedorById(
+        GetProveedorByIdRequest request,
+        CancellationToken cancellationToken = default)
     {
-        var response = await context.Supplier
-            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        ArgumentNullException.ThrowIfNull(request);
 
-        return response;
+        if (!request.ParametersAreValid(out var validationError))
+            throw new ArgumentException(validationError, nameof(request));
+
+        var proveedor = await context.Supplier
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == request.Id, cancellationToken);
+
+        return proveedor is null ? null : ToDetailDto(proveedor);
     }
 }

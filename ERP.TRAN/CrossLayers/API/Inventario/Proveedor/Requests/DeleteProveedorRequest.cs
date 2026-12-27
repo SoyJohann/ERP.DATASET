@@ -2,12 +2,11 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 
-
 namespace ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Requests
 {
     public sealed class DeleteProveedorByIdRequest : IValidatableRequest
     {
-        [DisplayName("Id del producto a eliminar")]
+        [DisplayName("Id del proveedor a eliminar")]
         [Required(ErrorMessage = "El Id es necesario")]
         public int Id { get; init; }
 
@@ -16,7 +15,7 @@ namespace ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Requests
             errors = null;
             if (Id == 0)
             {
-                errors = "El Id del producto es obligatorio.";
+                errors = "El Id del proveedor es obligatorio.";
                 return false;
             }
             return true;

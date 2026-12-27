@@ -1,16 +1,25 @@
-﻿namespace ERP.DATA.Services.Inventario.ProveedorService;
+﻿using ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Requests;
 using Microsoft.EntityFrameworkCore;
-using System;
-using System.Threading;
-using System.Threading.Tasks;
+
+namespace ERP.DATA.Services.Inventario.ProveedorService;
 
 public partial class SupplierService
 {
-    public async Task<bool> DeleteProveedorById(int id, CancellationToken cancellationToken = default)
+    public async Task<bool> DeleteProveedorById(
+        DeleteProveedorByIdRequest request,
+        CancellationToken cancellationToken = default)
     {
-        var proveedor = await context.Supplier.FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (!request.ParametersAreValid(out var validationError))
+            throw new ArgumentException(validationError, nameof(request));
+
+        var proveedor = await context.Supplier
+            .FirstOrDefaultAsync(p => p.Id == request.Id, cancellationToken);
+
         if (proveedor == null)
             return false;
+
         context.Supplier.Remove(proveedor);
         await context.SaveChangesAsync(cancellationToken);
         return true;

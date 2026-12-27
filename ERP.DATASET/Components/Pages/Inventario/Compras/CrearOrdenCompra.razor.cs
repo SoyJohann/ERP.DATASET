@@ -3,6 +3,8 @@ using ERP.DATA.Services.Inventario.ProveedorService;
 using ERP.TRAN.CrossLayers.API.Inventario.OrdenDeCompra.Requests;
 using ERP.TRAN.CrossLayers.API.Inventario.ProductoBase.Requests;
 using ERP.TRAN.CrossLayers.API.Inventario.ProductoVariante.Responses;
+using ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Requests;
+using ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Responses;
 using Microsoft.AspNetCore.Components;
 
 namespace ERP.DATASET.Components.Pages.Inventario.Compras;
@@ -12,7 +14,7 @@ public partial class CrearOrdenCompra
     private static readonly CultureInfo Cultura = CultureInfo.GetCultureInfo("es-CO");
 
     private readonly List<LineaOrdenForm> Lineas = [new()];
-    private List<ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory.Proveedor> Proveedores = [];
+    private List<ProveedorSummaryDto> Proveedores = [];
     private List<VarianteOpcion> Productos = [];
     private List<ProductoBaseOpcion> ProductosBase = [];
     private int ProveedorId;
@@ -30,7 +32,7 @@ public partial class CrearOrdenCompra
 
     protected override async Task OnInitializedAsync()
     {
-        Proveedores = await ProveedoresService.ListAsync(1_000, default);
+        Proveedores = await ProveedoresService.ListAsync(new ListProveedorRequest(1, -1), default);
         await RecargarProductosAsync();
         Cargando = false;
     }

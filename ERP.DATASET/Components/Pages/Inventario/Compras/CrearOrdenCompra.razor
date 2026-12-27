@@ -30,7 +30,7 @@
                     <label class="mb-1 block text-sm font-medium text-slate-700">Proveedor</label>
                     <select @bind="ProveedorId" class="w-full rounded-lg border border-slate-300 p-2 text-sm">
                         <option value="0">Seleccione un proveedor</option>
-                        @foreach (var proveedor in Proveedores) { <option value="@proveedor.Id">@proveedor.Name</option> }
+                        @foreach (var proveedor in Proveedores) { <option value="@proveedor.Id">@proveedor.Nombre</option> }
                     </select>
                 </div>
                 <div>

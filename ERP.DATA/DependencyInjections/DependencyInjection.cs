@@ -16,6 +16,7 @@ using ERP.DATA.Services.InventarioService.ControlCalidad;
 using ERP.DATA.Services.UserService;
 using ERP.DATA.Services.VentasService.Stores;
 using ERP.DATA.Services.ReportesService;
+using ERP.TRAN.CrossLayers.Core.Interfaces.InventarioServices.ISupplier;
 using ERP.TRAN.CrossLayers.Core.Interfaces.ReportesServices;
 using Microsoft.Extensions.DependencyInjection;
 using ProductoBaseManager = ERP.DATA.Services.InventarioService.BaseProducto.ProductoBaseManager;
@@ -33,6 +34,7 @@ public static class DependencyInjection
         services.AddTransient<WarehouseService>();
         services.AddTransient<CategoriaService>();
         services.AddTransient<SupplierService>();
+        services.AddTransient<ISupplierService, SupplierService>();
         services.AddTransient<ProductVariantService>();
         services.AddTransient<MovimientosManager>();
         services.AddTransient<UnidadProductoManager>();

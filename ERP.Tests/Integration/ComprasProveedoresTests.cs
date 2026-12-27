@@ -1,5 +1,6 @@
 using ERP.TRAN.CrossLayers.API.Inventario.ControlCalidad.Requests;
 using ERP.TRAN.CrossLayers.API.Inventario.OrdenDeCompra.Requests;
+using ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Requests;
 using ERP.TRAN.CrossLayers.API.Inventario.Recepcion.Requests;
 using ERP.TRAN.CrossLayers.API.Pos.Compras.Responses;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory;
@@ -15,13 +16,13 @@ public class ComprasProveedoresTests : IntegrationTestBase
     {
         await using var sesion = ErpTestSession.Create(Ids.AdminId);
 
-        var proveedor = await sesion.Proveedores.AddProveedorAsync(new Proveedor
+        var proveedor = await sesion.Proveedores.AddProveedorAsync(new CreateProveedorRequest
         {
-            Name = "Distribuidora Nueva",
+            Nombre = "Distribuidora Nueva",
             Nit = "777000111",
-            Address = "Calle 10",
-            Phone = "3000000000",
-            IsActive = true
+            Direccion = "Calle 10",
+            Telefono = "3000000000",
+            Activo = true
         }, CancellationToken.None);
 
         var guardado = await sesion.Db.Supplier.AsNoTracking().SingleAsync(p => p.Id == proveedor.Id);
@@ -29,6 +30,58 @@ public class ComprasProveedoresTests : IntegrationTestBase
         Assert.Equal("Distribuidora Nueva", guardado.Name);
         Assert.Equal(Ids.AdminId, guardado.CreatedBy);
         Assert.True(guardado.IsActive);
+    }
+
+    [Fact]
+    public async Task Proveedor_CrudConRequests_ConsultaListaActualizaYElimina()
+    {
+        await using var sesion = ErpTestSession.Create(Ids.AdminId);
+
+        var creado = await sesion.Proveedores.AddProveedorAsync(new CreateProveedorRequest
+        {
+            Nombre = "Proveedor CRUD",
+            Nit = "900123",
+            Direccion = "Calle 20",
+            Telefono = "3100000000",
+            Email = "proveedor@test.local",
+            Activo = true
+        }, CancellationToken.None);
+
+        Assert.NotNull(creado.Id);
+        var id = creado.Id!.Value;
+
+        var detalle = await sesion.Proveedores.GetProveedorById(new GetProveedorByIdRequest { Id = id }, CancellationToken.None);
+        Assert.NotNull(detalle);
+        Assert.Equal("Proveedor CRUD", detalle!.Nombre);
+        Assert.Equal("proveedor@test.local", detalle.Email);
+
+        var lista = await sesion.Proveedores.ListAsync(
+            new ListProveedorRequest(1, -1, search: "CRUD"),
+            CancellationToken.None);
+        Assert.Contains(lista, p => p.Id == id);
+
+        var actualizado = await sesion.Proveedores.UpdateProveedor(new UpdateProveedorRequest
+        {
+            Id = id,
+            Nombre = "Proveedor CRUD Editado",
+            Nit = "900123",
+            Direccion = "Calle 30",
+            Telefono = "3200000000",
+            Email = "actualizado@test.local",
+            Activo = false
+        }, CancellationToken.None);
+
+        Assert.NotNull(actualizado);
+        Assert.Equal("Proveedor CRUD Editado", actualizado!.Nombre);
+        Assert.False(actualizado.Activo);
+
+        var eliminado = await sesion.Proveedores.DeleteProveedorById(
+            new DeleteProveedorByIdRequest { Id = id },
+            CancellationToken.None);
+        Assert.True(eliminado);
+
+        var yaNoExiste = await sesion.Proveedores.GetProveedorById(new GetProveedorByIdRequest { Id = id }, CancellationToken.None);
+        Assert.Null(yaNoExiste);
     }
 
     [Fact]

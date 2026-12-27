@@ -6,37 +6,44 @@ namespace ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Requests
     public sealed class CreateProveedorRequest : IValidatableRequest
     {
         /// <summary>
-        /// Name del proveedor
+        /// Nombre del proveedor.
         /// </summary>
         [Required(ErrorMessage = "El nombre del proveedor es obligatorio.")]
         [MaxLength(150, ErrorMessage = "El nombre no puede tener más de 150 caracteres.")]
         public string Nombre { get; set; } = null!;
 
         /// <summary>
-        /// NIT o identificación tributaria
+        /// NIT o identificación tributaria.
         /// </summary>
         [MaxLength(20, ErrorMessage = "El NIT no puede superar los 20 caracteres.")]
         public string? Nit { get; set; }
 
         /// <summary>
-        /// Dirección física del proveedor
+        /// Dirección física del proveedor.
         /// </summary>
         [MaxLength(200, ErrorMessage = "La dirección no puede superar los 200 caracteres.")]
         public string? Direccion { get; set; }
 
         /// <summary>
-        /// Teléfono o contacto principal
+        /// Teléfono o contacto principal.
         /// </summary>
         [MaxLength(20, ErrorMessage = "El teléfono no puede superar los 20 caracteres.")]
         public string? Telefono { get; set; }
 
         /// <summary>
-        /// Status del proveedor (activo o inactivo)
+        /// Correo electrónico de contacto del proveedor.
+        /// </summary>
+        [MaxLength(200, ErrorMessage = "El correo no puede superar los 200 caracteres.")]
+        [EmailAddress(ErrorMessage = "El correo electrónico no es válido.")]
+        public string? Email { get; set; }
+
+        /// <summary>
+        /// Estado del proveedor (activo o inactivo).
         /// </summary>
         public bool Activo { get; set; } = true;
 
         /// <summary>
-        /// Validaciones personalizadas
+        /// Validaciones personalizadas.
         /// </summary>
         public bool ParametersAreValid(out string? errors)
         {
@@ -45,6 +52,12 @@ namespace ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Requests
             if (string.IsNullOrWhiteSpace(Nombre))
             {
                 errors = "El nombre del proveedor es obligatorio.";
+                return false;
+            }
+
+            if (Nombre.Trim().Length > 150)
+            {
+                errors = "El nombre no puede tener más de 150 caracteres.";
                 return false;
             }
 
@@ -64,6 +77,21 @@ namespace ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Requests
             {
                 errors = "El teléfono no puede tener más de 20 caracteres.";
                 return false;
+            }
+
+            if (!string.IsNullOrWhiteSpace(Email))
+            {
+                if (Email.Length > 200)
+                {
+                    errors = "El correo no puede superar los 200 caracteres.";
+                    return false;
+                }
+
+                if (!new EmailAddressAttribute().IsValid(Email))
+                {
+                    errors = "El correo electrónico no es válido.";
+                    return false;
+                }
             }
 
             return true;

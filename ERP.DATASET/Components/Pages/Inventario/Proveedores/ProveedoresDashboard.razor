@@ -1,61 +1,361 @@
 @page "/proveedores"
 @rendermode InteractiveServer
 
-<div class="inv-page">
+<div class="inv-page pv-page">
     <div class="inv-header">
         <div>
             <h1 class="inv-title">Proveedores</h1>
             <p class="inv-subtitle">Maestro de proveedores del catálogo</p>
         </div>
+        <AuthorizeView Roles="@AppPermissions.Policies.InventoryManagement">
+            <Authorized>
+                <button type="button" class="pv-btn pv-btn-primary" @onclick="AbrirNuevo">
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                    <span>Nuevo proveedor</span>
+                </button>
+            </Authorized>
+        </AuthorizeView>
     </div>
 
-    @if (!string.IsNullOrEmpty(_error))
+    @if (!string.IsNullOrWhiteSpace(_error))
     {
-        <div class="alert alert-danger small">@_error</div>
+        <div class="pv-alert pv-alert-danger" role="alert">
+            <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+            <span class="pv-alert-text">@_error</span>
+            <button type="button"
+                    class="pv-alert-close"
+                    @onclick="() => _error = null"
+                    aria-label="Cerrar mensaje de error">&times;</button>
+        </div>
     }
-    else if (_loading)
+    @if (!string.IsNullOrWhiteSpace(_success))
     {
-        <div class="inv-loading">Cargando…</div>
+        <div class="pv-alert pv-alert-success" role="status">
+            <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+            <span class="pv-alert-text">@_success</span>
+            <button type="button"
+                    class="pv-alert-close"
+                    @onclick="() => _success = null"
+                    aria-label="Cerrar mensaje de éxito">&times;</button>
+        </div>
+    }
+
+    <div class="pv-toolbar">
+        <div class="pv-search">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <input type="text"
+                   value="@_search"
+                   @oninput="OnSearchInput"
+                   placeholder="Buscar por nombre, NIT, teléfono, correo o dirección..."
+                   aria-label="Buscar proveedores" />
+        </div>
+        <select class="pv-select"
+                value="@_statusFilter"
+                @onchange="OnStatusFilterChanged"
+                aria-label="Filtrar por estado">
+            <option value="">Estado: Todos</option>
+            <option value="activos">Activos</option>
+            <option value="inactivos">Inactivos</option>
+        </select>
+        <button type="button" class="pv-btn pv-btn-ghost" @onclick="LimpiarFiltros">
+            <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+            <span>Limpiar</span>
+        </button>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="inv-loading">Cargando proveedores…</div>
     }
     else if (!_items.Any())
     {
-        <div class="inv-card inv-empty">No hay proveedores registrados.</div>
+        <div class="inv-card inv-empty">
+            <i class="bi bi-building pv-empty-icon" aria-hidden="true"></i>
+            @if (!string.IsNullOrWhiteSpace(_search) || !string.IsNullOrWhiteSpace(_statusFilter))
+            {
+                <p class="pv-empty-title">No hay proveedores que coincidan con los filtros seleccionados.</p>
+                <p class="pv-empty-text">Prueba con otro término de búsqueda o limpia los filtros.</p>
+                <button type="button" class="pv-btn pv-btn-ghost" @onclick="LimpiarFiltros">
+                    <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+                    <span>Limpiar filtros</span>
+                </button>
+            }
+            else
+            {
+                <p class="pv-empty-title">No hay proveedores registrados.</p>
+                <p class="pv-empty-text">Registra tu primer proveedor para empezar a gestionar compras.</p>
+                <AuthorizeView Roles="@AppPermissions.Policies.InventoryManagement">
+                    <Authorized>
+                        <button type="button" class="pv-btn pv-btn-primary" @onclick="AbrirNuevo">
+                            <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                            <span>Registrar el primer proveedor</span>
+                        </button>
+                    </Authorized>
+                </AuthorizeView>
+            }
+        </div>
     }
     else
     {
-        <div class="inv-card">
-            <table class="inv-table">
-                <thead>
-                    <tr>
-                        <th>Nombre</th>
-                        <th>NIT</th>
-                        <th>Teléfono</th>
-                        <th>Dirección</th>
-                        <th>Estado</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var p in _items)
-                    {
+        <div class="inv-card pv-table-card">
+            <div class="pv-table-scroll">
+                <table class="inv-table pv-table">
+                    <colgroup>
+                        <col class="pv-col-name" />
+                        <col class="pv-col-nit" />
+                        <col class="pv-col-phone" />
+                        <col class="pv-col-address" />
+                        <col class="pv-col-status" />
+                        <col class="pv-col-actions" />
+                    </colgroup>
+                    <thead>
                         <tr>
-                            <td class="fw-medium">@p.Name</td>
-                            <td class="text-muted">@p.Nit</td>
-                            <td class="text-muted">@(p.Phone ?? "—")</td>
-                            <td class="text-muted small">@(p.Address ?? "—")</td>
-                            <td>
-                                @if (p.IsActive)
-                                {
-                                    <span class="inv-badge inv-badge--ok">Activo</span>
-                                }
-                                else
-                                {
-                                    <span class="inv-badge inv-badge--muted">Inactivo</span>
-                                }
-                            </td>
+                            <th>Proveedor</th>
+                            <th>NIT</th>
+                            <th>Teléfono</th>
+                            <th>Dirección</th>
+                            <th>Estado</th>
+                            <th class="pv-cell-actions">Acciones</th>
                         </tr>
-                    }
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in _items)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="pv-name" title="@p.Nombre">@p.Nombre</div>
+                                    @if (!string.IsNullOrWhiteSpace(p.Email))
+                                    {
+                                        <div class="pv-subtext" title="@p.Email">@p.Email</div>
+                                    }
+                                </td>
+                                <td class="pv-text" title="@p.Nit">@(string.IsNullOrWhiteSpace(p.Nit) ? "—" : p.Nit)</td>
+                                <td class="pv-text" title="@p.Telefono">@(string.IsNullOrWhiteSpace(p.Telefono) ? "—" : p.Telefono)</td>
+                                <td class="pv-text pv-address" title="@p.Direccion">@(string.IsNullOrWhiteSpace(p.Direccion) ? "—" : p.Direccion)</td>
+                                <td>
+                                    @if (p.Activo)
+                                    {
+                                        <span class="inv-badge inv-badge--ok">Activo</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="inv-badge inv-badge--muted">Inactivo</span>
+                                    }
+                                </td>
+                                <td class="pv-cell-actions">
+                                    <AuthorizeView Roles="@AppPermissions.Policies.InventoryManagement">
+                                        <Authorized>
+                                            <div class="pv-actions">
+                                                <button type="button"
+                                                        class="pv-icon-btn"
+                                                        @onclick="() => AbrirEdicionAsync(p)"
+                                                        title="Editar proveedor"
+                                                        aria-label="Editar proveedor">
+                                                    <i class="bi bi-pencil" aria-hidden="true"></i>
+                                                </button>
+                                                <button type="button"
+                                                        class="pv-icon-btn pv-icon-btn--danger"
+                                                        @onclick="() => ConfirmarEliminar(p)"
+                                                        title="Eliminar proveedor"
+                                                        aria-label="Eliminar proveedor">
+                                                    <i class="bi bi-trash" aria-hidden="true"></i>
+                                                </button>
+                                            </div>
+                                        </Authorized>
+                                        <NotAuthorized>
+                                            <span class="pv-text">—</span>
+                                        </NotAuthorized>
+                                    </AuthorizeView>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
         </div>
+        <p class="pv-total">
+            Mostrando <strong>@_items.Count</strong> de <strong>@_total</strong>
+            @(_total == 1 ? "proveedor" : "proveedores")
+        </p>
     }
 </div>
+
+@if (_showFormModal)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm"
+         @onclick="CerrarFormulario">
+        <div class="pv-modal flex max-h-[calc(100vh-2rem)] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+             role="dialog"
+             aria-modal="true"
+             aria-label="@(_editingId.HasValue ? "Editar proveedor" : "Nuevo proveedor")"
+             @onclick:stopPropagation="true">
+            <header class="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-5 pb-3.5 pt-4">
+                <div class="min-w-0">
+                    <h3 class="m-0 text-base font-bold leading-tight tracking-tight text-slate-900">
+                        @(_editingId.HasValue ? "Editar proveedor" : "Nuevo proveedor")
+                    </h3>
+                    <p class="mt-1 text-[11px] leading-snug text-slate-500">
+                        @(_editingId.HasValue
+                            ? "Actualiza los datos y el estado del proveedor."
+                            : "Registra los datos básicos del proveedor.")
+                    </p>
+                </div>
+                <button type="button"
+                        class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-xl leading-none text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
+                        @onclick="CerrarFormulario"
+                        aria-label="Cerrar"
+                        disabled="@_saving">
+                    &times;
+                </button>
+            </header>
+
+            <div class="pv-modal-body min-h-0 flex-1 overflow-y-auto px-5 py-4">
+                @if (!string.IsNullOrWhiteSpace(_formError))
+                {
+                    <div class="pv-alert pv-alert-danger mb-3" role="alert">
+                        <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                        <span class="pv-alert-text">@_formError</span>
+                    </div>
+                }
+
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <div class="sm:col-span-2">
+                        <label class="pv-label" for="pv-nombre">Nombre *</label>
+                        <input id="pv-nombre"
+                               class="pv-input"
+                               @bind="_form.Nombre"
+                               @bind:event="oninput"
+                               maxlength="150"
+                               placeholder="Ej. Distribuidora Andina S.A.S."
+                               autocomplete="organization" />
+                    </div>
+                    <div>
+                        <label class="pv-label" for="pv-nit">NIT</label>
+                        <input id="pv-nit"
+                               class="pv-input"
+                               @bind="_form.Nit"
+                               @bind:event="oninput"
+                               maxlength="20"
+                               placeholder="900.123.456-7" />
+                    </div>
+                    <div>
+                        <label class="pv-label" for="pv-telefono">Teléfono</label>
+                        <input id="pv-telefono"
+                               class="pv-input"
+                               @bind="_form.Telefono"
+                               @bind:event="oninput"
+                               maxlength="20"
+                               placeholder="300 000 0000" />
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="pv-label" for="pv-email">Correo electrónico</label>
+                        <input id="pv-email"
+                               type="email"
+                               class="pv-input"
+                               @bind="_form.Email"
+                               @bind:event="oninput"
+                               maxlength="200"
+                               placeholder="contacto@proveedor.com" />
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="pv-label" for="pv-direccion">Dirección</label>
+                        <input id="pv-direccion"
+                               class="pv-input"
+                               @bind="_form.Direccion"
+                               @bind:event="oninput"
+                               maxlength="200"
+                               placeholder="Calle 10 # 20-30, Bodega 4" />
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700" for="pv-activo">
+                            <input id="pv-activo"
+                                   type="checkbox"
+                                   class="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-300"
+                                   @bind="_form.Activo" />
+                            Proveedor activo
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <footer class="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+                <button type="button"
+                        class="rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 disabled:cursor-not-allowed disabled:opacity-60"
+                        @onclick="CerrarFormulario"
+                        disabled="@_saving">
+                    Cancelar
+                </button>
+                <button type="button"
+                        class="inline-flex items-center gap-1.5 rounded-lg border border-blue-600 bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:border-blue-700 hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 disabled:cursor-not-allowed disabled:opacity-60"
+                        @onclick="GuardarAsync"
+                        disabled="@_saving">
+                    @if (_saving)
+                    {
+                        <span class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden="true"></span>
+                        <span>Guardando...</span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-check2 text-[11px]" aria-hidden="true"></i>
+                        <span>@(_editingId.HasValue ? "Guardar cambios" : "Crear proveedor")</span>
+                    }
+                </button>
+            </footer>
+        </div>
+    </div>
+}
+
+@if (_itemToDelete != null)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm"
+         @onclick="CerrarConfirmacion">
+        <div class="pv-modal w-full max-w-[420px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+             role="dialog"
+             aria-modal="true"
+             aria-label="Confirmar eliminación"
+             @onclick:stopPropagation="true">
+            <header class="flex items-start justify-between gap-3 border-b border-slate-200 px-5 pb-3.5 pt-4">
+                <h3 class="m-0 text-base font-bold leading-tight tracking-tight text-slate-900">Eliminar proveedor</h3>
+                <button type="button"
+                        class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-xl leading-none text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
+                        @onclick="CerrarConfirmacion"
+                        aria-label="Cerrar"
+                        disabled="@_deleting">
+                    &times;
+                </button>
+            </header>
+            <div class="px-5 py-4 text-xs leading-relaxed text-slate-600">
+                <p class="mb-2">
+                    ¿Seguro que deseas eliminar <strong class="text-slate-900">@_itemToDelete.Nombre</strong>?
+                </p>
+                <p class="mb-0 text-[11px] text-slate-500">
+                    Esta acción no se puede deshacer. Si el proveedor tiene productos u órdenes de compra asociadas,
+                    el sistema no permitirá eliminarlo; en ese caso puedes editarlo y marcarlo como inactivo.
+                </p>
+            </div>
+            <footer class="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+                <button type="button"
+                        class="rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 disabled:cursor-not-allowed disabled:opacity-60"
+                        @onclick="CerrarConfirmacion"
+                        disabled="@_deleting">
+                    Cancelar
+                </button>
+                <button type="button"
+                        class="inline-flex items-center gap-1.5 rounded-lg border border-red-600 bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:border-red-700 hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 disabled:cursor-not-allowed disabled:opacity-60"
+                        @onclick="EliminarConfirmadoAsync"
+                        disabled="@_deleting">
+                    @if (_deleting)
+                    {
+                        <span class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden="true"></span>
+                        <span>Eliminando...</span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-trash text-[11px]" aria-hidden="true"></i>
+                        <span>Eliminar proveedor</span>
+                    }
+                </button>
+            </footer>
+        </div>
+    </div>
+}

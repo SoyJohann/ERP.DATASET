@@ -1,7 +1,6 @@
 ﻿using ERP.DATA.Utilities.Providers;
 using ERP.TRAN.CrossLayers.API.Inventario.Proveedor;
 using ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Requests;
-using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventario.ProductsInventory;
 using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory;
 using ERP.TRAN.CrossLayers.Core.Interfaces.InventarioServices.ISupplier;
 using Microsoft.AspNetCore.Mvc;
@@ -9,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 public sealed class CreateProveedorEndpoint : BaseCreateEndpoint<CreateProveedorRequest, CreateProveedorEndpoint>
 {
     private readonly ISupplierService _proveedorService;
+
     public CreateProveedorEndpoint(ILogger<CreateProveedorEndpoint> logger, ISupplierService proveedorService)
         : base(logger)
     {
@@ -29,26 +29,15 @@ public sealed class CreateProveedorEndpoint : BaseCreateEndpoint<CreateProveedor
         if (!request.ParametersAreValid(out var validationErrors))
             return BadRequest(new { errors = validationErrors });
 
-        var proveedor = new Proveedor
-        {
-            Name = request.Nombre,
-            Nit = request.Nit,
-            Address = request.Direccion,
-            Phone = request.Telefono,
-            IsActive = request.Activo,
-            CreatedAt = DateTime.UtcNow,
-            CreatedBy = 1
-        };
+        var proveedorCreado = await _proveedorService.AddProveedorAsync(request, cancellationToken);
 
-        var proveedorCreado = await _proveedorService.AddProveedorAsync(proveedor, cancellationToken);
-
-        TraceCreated(nameof(Proveedor), proveedorCreado.Id);
+        TraceCreated(nameof(Proveedor), proveedorCreado.Id ?? 0);
 
         return CreatedAtRoute("GetProveedorById", new { id = proveedorCreado.Id }, new
         {
             id = proveedorCreado.Id,
-            nombre = proveedorCreado.Name,
-            message = "Supplier creado exitosamente"
+            nombre = proveedorCreado.Nombre,
+            message = "Proveedor creado exitosamente"
         });
     }
 }

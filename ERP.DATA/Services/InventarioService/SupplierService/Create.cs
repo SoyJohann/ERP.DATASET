@@ -1,31 +1,39 @@
-﻿using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory;
+﻿using ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Requests;
+using ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Responses;
+using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory;
 
 namespace ERP.DATA.Services.Inventario.ProveedorService;
 
-using ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Requests;
-using ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventario.ProductsInventory;
-using Microsoft.EntityFrameworkCore;
-using System.Threading;
-using System.Threading.Tasks;
-
 public partial class SupplierService
 {
-    public async Task<Proveedor> AddProveedorAsync(Proveedor proveedor, CancellationToken cancellationToken)
+    public async Task<ProveedorDetailDto> AddProveedorAsync(
+        CreateProveedorRequest request,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (!request.ParametersAreValid(out var validationError))
+            throw new ArgumentException(validationError, nameof(request));
+
         var user = await userManager.GetUserAuthenticate();
-        
-        proveedor = new Proveedor
+        if (user.IsFailure)
+            throw new UnauthorizedAccessException(user.Error.Message);
+
+        var proveedor = new Proveedor
         {
-            Name = proveedor.Name,
-            Nit = proveedor.Nit,
-            Address = proveedor.Address,
-            Phone = proveedor.Phone,
-            IsActive = proveedor.IsActive,
+            Name = request.Nombre.Trim(),
+            Nit = Limpiar(request.Nit),
+            Address = Limpiar(request.Direccion),
+            Phone = Limpiar(request.Telefono),
+            Email = Limpiar(request.Email),
+            IsActive = request.Activo,
             CreatedAt = DateTime.UtcNow,
             CreatedBy = user.Value.Id
         };
+
         context.Supplier.Add(proveedor);
         await context.SaveChangesAsync(cancellationToken);
-        return proveedor;
+
+        return ToDetailDto(proveedor);
     }
 }

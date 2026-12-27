@@ -10,10 +10,12 @@ public sealed class GetProveedorByIdEndpoint
     : BaseGetEndpoint<GetProveedorByIdRequest, GetProveedorByIdEndpoint, ProveedorDetailDto>
 {
     private readonly ISupplierService _proveedorService;
-    public GetProveedorByIdEndpoint(ISupplierService proveedorService,ILogger<GetProveedorByIdEndpoint> logger) : base(logger)
+
+    public GetProveedorByIdEndpoint(ISupplierService proveedorService, ILogger<GetProveedorByIdEndpoint> logger) : base(logger)
     {
         _proveedorService = proveedorService;
     }
+
     [Tags("Inventario - Proveedores")]
     [HttpGet(ProveedorEndpoints.Get, Name = "GetProveedorById")]
     public override async Task<ActionResult<ProveedorDetailDto>> HandleAsync(
@@ -26,24 +28,11 @@ public sealed class GetProveedorByIdEndpoint
     protected override async Task<ActionResult<ProveedorDetailDto>> GetEntity(
         GetProveedorByIdRequest request, CancellationToken cancellationToken)
     {
-        
-        var proveedor = await _proveedorService.GetProveedorById(request.Id, cancellationToken);
+        var proveedor = await _proveedorService.GetProveedorById(request, cancellationToken);
         if (proveedor == null)
             return EntityNotFound(nameof(proveedor), request.Id);
 
-        var proveedorDto = new ProveedorDetailDto
-        (
-            Id : proveedor.Id,
-            Nombre :proveedor.Name,
-            Nit :proveedor.Nit,
-            Direccion :proveedor.Address,
-            FechaCreacion : proveedor.CreatedAt,
-            FechaActualizacion : proveedor.UpdatedAt,
-            Telefono :proveedor.Phone,
-            Activo :proveedor.IsActive
-        );
-
         TraceFound(nameof(proveedor), request.Id);
-        return Ok(proveedorDto);
+        return Ok(proveedor);
     }
 }

@@ -1,4 +1,5 @@
 using ERP.TRAN.CrossLayers.API.Inventario.OrdenDeCompra.Responses;
+using ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Requests;
 using ERP.TRAN.CrossLayers.API.Inventario.Proveedor.Responses;
 using ERP.TRAN.CrossLayers.API.Pos.Compras.Responses;
 
@@ -7,7 +8,7 @@ namespace ERP.DATASET.Components.Pages.Inventario.Compras;
 public partial class ComprasDashboard
 {
     private List<OrdenCompraSummaryDto> Ordenes = new();
-    private List<ERP.TRAN.CrossLayers.Core.Agreggates.Pos.Inventory.ProductsInventory.Proveedor> Proveedores = new();
+    private List<ProveedorSummaryDto> Proveedores = new();
     private bool Cargando = true;
 
     private OrdenCompraStatus? FiltroStatus;
@@ -15,7 +16,7 @@ public partial class ComprasDashboard
 
     protected override async Task OnInitializedAsync()
     {
-        Proveedores = await ProveedorService.ListAsync(100, default);
+        Proveedores = await ProveedorService.ListAsync(new ListProveedorRequest(1, -1), default);
         await CargarOrdenes();
     }
 
