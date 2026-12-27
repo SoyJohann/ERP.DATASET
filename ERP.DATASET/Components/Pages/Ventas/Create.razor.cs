@@ -813,9 +813,7 @@ public partial class Create
         if (_paymentMethod == PaymentMethod.Cash)
             _paymentAmount = CartTotal;
     }
-
-
-
+    
     private async Task SelectSearchResult(BarcodeLookupResultDto result)
     {
         _error = null;

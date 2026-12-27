@@ -5,6 +5,7 @@ using ERP.TRAN.CrossLayers.API.Inventario.ProductoBase.Requests;
 using ERP.TRAN.CrossLayers.API.Inventario.ProductoBase.Responses;
 using ERP.TRAN.CrossLayers.API.Inventario.ProductoVariante.Enums;
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 using ProductoBaseManager = ERP.DATA.Services.InventarioService.BaseProducto.ProductoBaseManager;
 
 namespace ERP.DATASET.Components.Pages.Inventario.Administrativo.Productos;
@@ -12,6 +13,7 @@ namespace ERP.DATASET.Components.Pages.Inventario.Administrativo.Productos;
 public partial class ProductosDashboard
 {
     [Inject] private NavigationManager NavigationManager { get; set; } = null!;
+    [Inject] private IJSRuntime JS { get; set; } = null!;
     private string _searchText = string.Empty;
     private string _selectedCategory = string.Empty;
     private string _stockFilter = string.Empty;
@@ -32,6 +34,8 @@ public partial class ProductosDashboard
 
     private bool _showDetailModal;
     private ProductoEditDto? _detailProduct;
+    private string _detalleTabActiva = "producto";
+    private bool _codigoCopiado;
     private ProductoSummaryDto? _productToDelete;
     private bool _deleting;
 
@@ -175,6 +179,8 @@ public partial class ProductosDashboard
                 return;
             }
 
+            _detalleTabActiva = "producto";
+            _codigoCopiado = false;
             _showDetailModal = true;
         }
         catch (Exception ex)
@@ -187,6 +193,40 @@ public partial class ProductosDashboard
     {
         _showDetailModal = false;
         _detailProduct = null;
+        _codigoCopiado = false;
+    }
+
+    private void SeleccionarTabDetalle(string tab)
+    {
+        _detalleTabActiva = tab;
+    }
+
+    private async Task CopiarCodigoAsync()
+    {
+        if (_detailProduct == null || string.IsNullOrWhiteSpace(_detailProduct.Codigo))
+            return;
+
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _detailProduct.Codigo);
+            _codigoCopiado = true;
+        }
+        catch (JSException)
+        {
+            _codigoCopiado = false;
+        }
+    }
+
+    private static string ConstruirMetaProducto(ProductoEditDto producto)
+    {
+        var partes = new List<string>
+        {
+            $"Unidad de medida: {producto.UnidadMedida}",
+            $"{producto.Variantes.Count} {(producto.Variantes.Count == 1 ? "variante" : "variantes")}",
+            producto.RequiereSerial ? "Requiere serial / IMEI" : "No requiere serial"
+        };
+
+        return string.Join(" · ", partes);
     }
 
     private void Editar(ProductoSummaryDto producto)
@@ -274,5 +314,14 @@ public partial class ProductosDashboard
         ProductoBaseStatus.EnDesarrollo => "info",
         ProductoBaseStatus.Bloqueado => "danger",
         _ => "inactive"
+    };
+
+    private static string GetEstadoBadgeClasses(ProductoBaseStatus estado) => estado switch
+    {
+        ProductoBaseStatus.Active => "border-emerald-200 bg-emerald-50 text-emerald-700",
+        ProductoBaseStatus.Descontinuado => "border-amber-200 bg-amber-50 text-amber-800",
+        ProductoBaseStatus.EnDesarrollo => "border-sky-200 bg-sky-50 text-sky-800",
+        ProductoBaseStatus.Bloqueado => "border-rose-200 bg-rose-50 text-rose-800",
+        _ => "border-slate-200 bg-slate-50 text-slate-600"
     };
 }

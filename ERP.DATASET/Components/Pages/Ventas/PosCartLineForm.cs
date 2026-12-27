@@ -1,6 +1,6 @@
 namespace ERP.DATASET.Components.Pages.Ventas;
 
-public  sealed class PosCartLineForm
+public sealed class PosCartLineForm
 {
     public int ProductoVarianteId { get; set; }
     public string ProductName { get; set; } = "";

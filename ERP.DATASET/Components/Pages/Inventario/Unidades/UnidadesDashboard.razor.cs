@@ -18,6 +18,7 @@ using ERP.TRAN.CrossLayers.API.Users.Responses;
 using ERP.TRAN.CrossLayers.Core.Utilities.Base.Enums;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 using ProductoBaseManager = ERP.DATA.Services.InventarioService.BaseProducto.ProductoBaseManager;
 
 namespace ERP.DATASET.Components.Pages.Inventario.Unidades;
@@ -30,6 +31,7 @@ public partial class UnidadesDashboard
     [Inject] private CategoriaService CategoriaService { get; set; } = null!;
     [Inject] private UserManager UserManager { get; set; } = null!;
     [Inject] private StoresManager StoreService { get; set; } = null!; // Ajusta según el servicio que uses para listar tiendas
+    [Inject] private IJSRuntime JS { get; set; } = null!;
     
     private UserDetailDto _user;
 
@@ -54,6 +56,8 @@ public partial class UnidadesDashboard
     private bool _showDetailModal;
     private bool _loadingDetail;
     private UnidadProductoDetalleCompletoDto? _detail;
+    private string _detalleTabActiva = "unidad";
+    private bool _serialCopiado;
 
     protected override async Task OnInitializedAsync()
     {
@@ -237,6 +241,8 @@ public partial class UnidadesDashboard
     {
         _error = null;
         _detail = null;
+        _detalleTabActiva = "unidad";
+        _serialCopiado = false;
         _loadingDetail = true;
         _showDetailModal = true;
 
@@ -265,10 +271,46 @@ public partial class UnidadesDashboard
     {
         _showDetailModal = false;
         _detail = null;
+        _serialCopiado = false;
+        _detalleTabActiva = "unidad";
+    }
+
+    private void SeleccionarTabDetalle(string tab)
+    {
+        _detalleTabActiva = tab;
+    }
+
+    private async Task CopiarSerialAsync()
+    {
+        if (_detail == null || string.IsNullOrWhiteSpace(_detail.Serial))
+            return;
+
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _detail.Serial);
+            _serialCopiado = true;
+        }
+        catch (JSException)
+        {
+            _serialCopiado = false;
+        }
     }
 
     private static string Mostrar(string? valor) =>
         string.IsNullOrWhiteSpace(valor) ? "—" : valor;
+
+    private static string ConstruirMetaUnidad(UnidadProductoDetalleCompletoDto detalle)
+    {
+        var partes = new List<string>();
+        if (!string.IsNullOrWhiteSpace(detalle.Atributos))
+            partes.Add(detalle.Atributos);
+        if (!string.IsNullOrWhiteSpace(detalle.SKU))
+            partes.Add($"SKU {detalle.SKU}");
+        if (!string.IsNullOrWhiteSpace(detalle.CodigoProducto))
+            partes.Add($"Código base {detalle.CodigoProducto}");
+
+        return string.Join(" · ", partes);
+    }
 
     private static string FormatStatus(UnidadProductoStatus status) => status.GetDisplayName();
 

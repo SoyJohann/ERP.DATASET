@@ -348,158 +348,341 @@
 <!-- MODAL DETALLE DE PRODUCTO -->
 @if (_showDetailModal && _detailProduct != null)
 {
-    <div class="inv-modal-backdrop" @onclick="CerrarDetalle">
-        <div class="inv-modal" role="dialog" aria-modal="true" aria-label="Detalle del producto" @onclick:stopPropagation="true">
-            <div class="inv-modal-header">
-                <div>
-                    <h3 class="inv-modal-title">
-                        @_detailProduct.Nombre
-                        @if (_detailProduct.RequiereSerial)
-                        {
-                            <span class="inline-badge serial"><i class="bi bi-qr-code"></i> Requiere serial</span>
-                        }
-                    </h3>
-                    <p class="inv-modal-subtitle">
-                        Código base: <code>@_detailProduct.Codigo</code>
-                        <span class="mx-1">·</span>
-                        Estado: <span class="status-badge @GetEstadoCss(_detailProduct.Estado)">@GetEstadoLabel(_detailProduct.Estado)</span>
-                    </p>
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm"
+         @onclick="CerrarDetalle">
+        <div class="flex max-h-[calc(100vh-2rem)] w-full max-w-[720px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+             role="dialog"
+             aria-modal="true"
+             aria-label="Detalle del producto"
+             @onclick:stopPropagation="true">
+            <header class="shrink-0 border-b border-slate-200 px-5 pb-3.5 pt-4">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h3 class="m-0 break-words text-base font-bold leading-tight tracking-tight text-slate-900">@_detailProduct.Nombre</h3>
+                            <span class="inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold leading-tight @GetEstadoBadgeClasses(_detailProduct.Estado)">
+                                @GetEstadoLabel(_detailProduct.Estado)
+                            </span>
+                        </div>
+                        <p class="mt-1 text-[11px] leading-snug text-slate-500">
+                            @ConstruirMetaProducto(_detailProduct)
+                        </p>
+                    </div>
+                    <button type="button"
+                            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-xl leading-none text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
+                            @onclick="CerrarDetalle"
+                            aria-label="Cerrar">
+                        &times;
+                    </button>
                 </div>
-                <button type="button" class="inv-modal-close" @onclick="CerrarDetalle" aria-label="Cerrar">&times;</button>
+
+                <div class="mt-3 flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2">
+                    <div class="flex min-w-0 flex-col gap-0.5">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Código base</span>
+                        <code class="break-all font-mono text-base font-semibold leading-tight tracking-tight text-slate-900">@_detailProduct.Codigo</code>
+                    </div>
+                    <button type="button"
+                            class="inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 @(_codigoCopiado ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:bg-slate-100 hover:text-slate-900")"
+                            @onclick="CopiarCodigoAsync"
+                            title="Copiar código base"
+                            aria-label="Copiar código base">
+                        <i class="bi @(_codigoCopiado ? "bi-check2" : "bi-clipboard") text-xs" aria-hidden="true"></i>
+                        <span>@(_codigoCopiado ? "Copiado" : "Copiar")</span>
+                    </button>
+                </div>
+            </header>
+
+            <section class="grid shrink-0 grid-cols-2 border-b border-slate-200 bg-white sm:grid-cols-4" aria-label="Resumen del producto">
+                <div class="flex min-w-0 flex-col gap-0.5 border-b border-r border-slate-100 px-4 py-2.5 sm:border-b-0">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Precio de venta</span>
+                    <span class="break-words font-mono text-[13px] font-bold leading-snug text-emerald-600">@_detailProduct.PrecioVenta.ToString("C2")</span>
+                </div>
+                <div class="flex min-w-0 flex-col gap-0.5 border-b border-slate-100 px-4 py-2.5 sm:border-b-0 sm:border-r">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Costo unitario</span>
+                    <span class="break-words font-mono text-[13px] font-bold leading-snug text-slate-900">@_detailProduct.CostoUnitario.ToString("C2")</span>
+                </div>
+                <div class="flex min-w-0 flex-col gap-0.5 border-r border-slate-100 px-4 py-2.5">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Stock total</span>
+                    <span class="break-words text-[13px] font-semibold leading-snug text-slate-900">@_detailProduct.Variantes.Sum(v => v.Stock) unidades</span>
+                </div>
+                <div class="flex min-w-0 flex-col gap-0.5 px-4 py-2.5">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Variantes</span>
+                    <span class="break-words text-[13px] font-semibold leading-snug text-slate-900">
+                        @_detailProduct.Variantes.Count total · @_detailProduct.Variantes.Count(v => v.Activo) activas
+                    </span>
+                </div>
+            </section>
+
+            <div class="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-200 bg-white px-4" role="tablist" aria-label="Detalle del producto">
+                <button type="button"
+                        role="tab"
+                        aria-selected="@(_detalleTabActiva == "producto")"
+                        class="-mb-px border-b-2 px-3 pb-2 pt-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 @(_detalleTabActiva == "producto" ? "border-blue-600 text-blue-600" : "border-transparent text-slate-500 hover:text-slate-900")"
+                        @onclick='() => SeleccionarTabDetalle("producto")'>
+                    Producto
+                </button>
+                <button type="button"
+                        role="tab"
+                        aria-selected="@(_detalleTabActiva == "precios")"
+                        class="-mb-px border-b-2 px-3 pb-2 pt-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 @(_detalleTabActiva == "precios" ? "border-blue-600 text-blue-600" : "border-transparent text-slate-500 hover:text-slate-900")"
+                        @onclick='() => SeleccionarTabDetalle("precios")'>
+                    Precios
+                </button>
+                <button type="button"
+                        role="tab"
+                        aria-selected="@(_detalleTabActiva == "variantes")"
+                        class="-mb-px border-b-2 px-3 pb-2 pt-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 @(_detalleTabActiva == "variantes" ? "border-blue-600 text-blue-600" : "border-transparent text-slate-500 hover:text-slate-900")"
+                        @onclick='() => SeleccionarTabDetalle("variantes")'>
+                    Variantes
+                </button>
+                <button type="button"
+                        role="tab"
+                        aria-selected="@(_detalleTabActiva == "stock")"
+                        class="-mb-px border-b-2 px-3 pb-2 pt-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 @(_detalleTabActiva == "stock" ? "border-blue-600 text-blue-600" : "border-transparent text-slate-500 hover:text-slate-900")"
+                        @onclick='() => SeleccionarTabDetalle("stock")'>
+                    Stock
+                </button>
             </div>
 
-            <div class="inv-modal-body">
-                <div class="detail-grid">
-                    <div class="detail-item">
-                        <span class="detail-label">Precio de venta</span>
-                        <span class="detail-value price">@_detailProduct.PrecioVenta.ToString("C2")</span>
-                    </div>
-                    <div class="detail-item">
-                        <span class="detail-label">Costo unitario</span>
-                        <span class="detail-value">@_detailProduct.CostoUnitario.ToString("C2")</span>
-                    </div>
-                    <div class="detail-item">
-                        <span class="detail-label">IVA</span>
-                        <span class="detail-value">@(_detailProduct.ExentoIVA ? "Exento" : $"{(_detailProduct.PorcentajeIVA * 100):0.##}%")</span>
-                    </div>
-                    <div class="detail-item">
-                        <span class="detail-label">Unidad de medida</span>
-                        <span class="detail-value">@_detailProduct.UnidadMedida</span>
-                    </div>
-                    <div class="detail-item">
-                        <span class="detail-label">Categorías</span>
-                        <span class="detail-value">
-                            @if (_detailProduct.Categorias.Any())
-                            {
-                                @string.Join(", ", _detailProduct.Categorias.Select(c => c.Name))
-                            }
-                            else
-                            {
-                                <span class="text-muted">Sin categoría</span>
-                            }
-                        </span>
-                    </div>
-                    <div class="detail-item">
-                        <span class="detail-label">Marca</span>
-                        <span class="detail-value">@(_detailProduct.MarcaNombre ?? "Sin marca")</span>
-                    </div>
-                    <div class="detail-item">
-                        <span class="detail-label">Stock total</span>
-                        <span class="detail-value">@_detailProduct.Variantes.Sum(v => v.Stock) unidades</span>
-                    </div>
-                    <div class="detail-item">
-                        <span class="detail-label">Requiere serial / IMEI</span>
-                        <span class="detail-value">@(_detailProduct.RequiereSerial ? "Sí, obligatorio en POS" : "No")</span>
-                    </div>
-                </div>
-
-                @if (!string.IsNullOrWhiteSpace(_detailProduct.Descripcion))
+            <div class="pd-panel min-h-0 flex-1 overflow-y-auto bg-white px-5 py-3.5" role="tabpanel">
+                @if (_detalleTabActiva == "producto")
                 {
-                    <div class="detail-section">
-                        <span class="detail-label">Descripción</span>
-                        <p class="mb-0 mt-1">@_detailProduct.Descripcion</p>
-                    </div>
-                }
-
-                @if (!string.IsNullOrWhiteSpace(_detailProduct.Notas) || !string.IsNullOrWhiteSpace(_detailProduct.Tags))
-                {
-                    <div class="detail-section">
+                    <div class="flex flex-col">
+                        @if (!string.IsNullOrWhiteSpace(_detailProduct.MarcaNombre))
+                        {
+                            <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                                <span class="font-medium text-slate-500">Marca</span>
+                                <span class="min-w-0 break-words font-medium text-slate-900">@_detailProduct.MarcaNombre</span>
+                            </div>
+                        }
+                        @if (_detailProduct.Categorias.Any())
+                        {
+                            <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                                <span class="font-medium text-slate-500">Categorías</span>
+                                <span class="min-w-0 break-words font-medium text-slate-900">@string.Join(", ", _detailProduct.Categorias.Select(c => c.Name))</span>
+                            </div>
+                        }
+                        <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                            <span class="font-medium text-slate-500">Unidad de medida</span>
+                            <span class="min-w-0 break-words font-medium text-slate-900">@_detailProduct.UnidadMedida</span>
+                        </div>
+                        <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                            <span class="font-medium text-slate-500">Requiere serial / IMEI</span>
+                            <span class="min-w-0 break-words font-medium text-slate-900">@(_detailProduct.RequiereSerial ? "Sí" : "No")</span>
+                        </div>
+                        <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                            <span class="font-medium text-slate-500">Perecedero</span>
+                            <span class="min-w-0 break-words font-medium text-slate-900">@(_detailProduct.EsPerecedero ? "Sí" : "No")</span>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(_detailProduct.Descripcion))
+                        {
+                            <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                                <span class="font-medium text-slate-500">Descripción</span>
+                                <span class="min-w-0 break-words font-medium text-slate-900">@_detailProduct.Descripcion</span>
+                            </div>
+                        }
+                        @if (_detailProduct.Peso > 0)
+                        {
+                            <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                                <span class="font-medium text-slate-500">Peso</span>
+                                <span class="min-w-0 break-words font-mono font-medium text-slate-900">@_detailProduct.Peso.ToString("0.##")</span>
+                            </div>
+                        }
+                        @if (_detailProduct.Volumen > 0)
+                        {
+                            <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                                <span class="font-medium text-slate-500">Volumen</span>
+                                <span class="min-w-0 break-words font-mono font-medium text-slate-900">@_detailProduct.Volumen.ToString("0.##")</span>
+                            </div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_detailProduct.Dimensiones))
+                        {
+                            <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                                <span class="font-medium text-slate-500">Dimensiones</span>
+                                <span class="min-w-0 break-words font-mono font-medium text-slate-900">@_detailProduct.Dimensiones</span>
+                            </div>
+                        }
                         @if (!string.IsNullOrWhiteSpace(_detailProduct.Tags))
                         {
-                            <div><span class="detail-label">Tags:</span> @_detailProduct.Tags</div>
+                            <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                                <span class="font-medium text-slate-500">Tags</span>
+                                <span class="min-w-0 break-words font-medium text-slate-900">@_detailProduct.Tags</span>
+                            </div>
                         }
                         @if (!string.IsNullOrWhiteSpace(_detailProduct.Notas))
                         {
-                            <div class="mt-1"><span class="detail-label">Notas:</span> @_detailProduct.Notas</div>
+                            <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                                <span class="font-medium text-slate-500">Notas</span>
+                                <span class="min-w-0 break-words font-medium text-slate-900">@_detailProduct.Notas</span>
+                            </div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_detailProduct.ImagenUrl))
+                        {
+                            <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                                <span class="font-medium text-slate-500">Imagen</span>
+                                <span class="min-w-0 break-words">
+                                    <a class="font-bold text-blue-600 hover:text-blue-700 hover:underline"
+                                       href="@_detailProduct.ImagenUrl"
+                                       target="_blank"
+                                       rel="noopener noreferrer">
+                                        Ver imagen
+                                    </a>
+                                </span>
+                            </div>
                         }
                     </div>
                 }
-
-                <div class="detail-section">
-                    <div class="detail-section-title">Variantes / SKUs (lo que se escanea en el POS)</div>
-                    @if (_detailProduct.Variantes.Any())
-                    {
-                        <div class="table-responsive">
-                            <table class="inv-detail-table">
-                                <thead>
-                                    <tr>
-                                        <th>SKU</th>
-                                        <th>Código de barras</th>
-                                        <th>Atributos</th>
-                                        <th class="text-right">Precio venta</th>
-                                        <th class="text-center">Stock</th>
-                                        <th class="text-center">Estado</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var variante in _detailProduct.Variantes)
-                                    {
-                                        var precioVariante = variante.PrecioVenta ?? _detailProduct.PrecioVenta;
-                                        <tr>
-                                            <td><code>@variante.SKU</code></td>
-                                            <td>@(string.IsNullOrWhiteSpace(variante.CodigoBarras) ? "—" : variante.CodigoBarras)</td>
-                                            <td>@(string.IsNullOrWhiteSpace(variante.Atributos) ? "—" : variante.Atributos)</td>
-                                            <td class="text-right">
-                                                <strong>@precioVariante.ToString("C2")</strong>
-                                                @if (!variante.PrecioVenta.HasValue)
-                                                {
-                                                    <span class="price-note d-block">Hereda precio base</span>
-                                                }
-                                            </td>
-                                            <td class="text-center">@variante.Stock</td>
-                                            <td class="text-center">
-                                                <span class="status-badge @(variante.Activo ? "success" : "inactive")">
-                                                    @(variante.Activo ? "Activo" : "Inactivo")
-                                                </span>
-                                            </td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
+                else if (_detalleTabActiva == "precios")
+                {
+                    <div class="flex flex-col">
+                        <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                            <span class="font-medium text-slate-500">Precio de venta base</span>
+                            <span class="min-w-0 break-words font-mono font-bold text-emerald-600">@_detailProduct.PrecioVenta.ToString("C2")</span>
                         </div>
-                        <p class="detail-hint mb-0 mt-2">
-                            En el POS puedes vender esta variante escaneando su código de barras o escribiendo su SKU<strong>@(_detailProduct.RequiereSerial ? " y el serial/IMEI de cada unidad" : "")</strong>.
-                        </p>
+                        <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                            <span class="font-medium text-slate-500">Costo unitario base</span>
+                            <span class="min-w-0 break-words font-mono font-medium text-slate-900">@_detailProduct.CostoUnitario.ToString("C2")</span>
+                        </div>
+                        <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                            <span class="font-medium text-slate-500">IVA</span>
+                            <span class="min-w-0 break-words font-medium text-slate-900">@(_detailProduct.ExentoIVA ? "Exento" : $"{(_detailProduct.PorcentajeIVA * 100):0.##}%")</span>
+                        </div>
+                        <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                            <span class="font-medium text-slate-500">ICA</span>
+                            <span class="min-w-0 break-words font-medium text-slate-900">@(_detailProduct.GravadoICA ? $"{(_detailProduct.PorcentajeICA * 100):0.##}%" : "No gravado")</span>
+                        </div>
+                        @if (_detailProduct.ImpuestoEspecifico > 0)
+                        {
+                            <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                                <span class="font-medium text-slate-500">Impuesto específico</span>
+                                <span class="min-w-0 break-words font-mono font-medium text-slate-900">@_detailProduct.ImpuestoEspecifico.ToString("C2")</span>
+                            </div>
+                        }
+                        @if (_detailProduct.ArancelImportacion > 0)
+                        {
+                            <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                                <span class="font-medium text-slate-500">Arancel de importación</span>
+                                <span class="min-w-0 break-words font-mono font-medium text-slate-900">@_detailProduct.ArancelImportacion.ToString("C2")</span>
+                            </div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_detailProduct.CodigoTributario))
+                        {
+                            <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                                <span class="font-medium text-slate-500">Código tributario</span>
+                                <span class="min-w-0 break-words font-mono font-medium text-slate-900">@_detailProduct.CodigoTributario</span>
+                            </div>
+                        }
+                    </div>
+                }
+                else if (_detalleTabActiva == "variantes")
+                {
+                    @if (!_detailProduct.Variantes.Any())
+                    {
+                        <p class="m-0 py-7 text-center text-xs text-slate-400" data-testid="producto-sin-variantes">Sin variantes registradas</p>
                     }
                     else
                     {
-                        <div class="detail-hint mt-1">
-                            Este producto no tiene variantes registradas. El POS necesita al menos una variante activa para poder venderlo.
+                        <div class="flex flex-col">
+                            @foreach (var variante in _detailProduct.Variantes)
+                            {
+                                var precioVariante = variante.PrecioVenta ?? _detailProduct.PrecioVenta;
+                                <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 py-2.5 text-xs leading-snug last:border-b-0">
+                                    <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <code class="font-mono text-xs font-semibold text-slate-900">@variante.SKU</code>
+                                            <span class="inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold leading-tight @(variante.Activo ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-500")">
+                                                @(variante.Activo ? "Activo" : "Inactivo")
+                                            </span>
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(variante.Atributos))
+                                        {
+                                            <span class="break-words text-[11px] text-slate-500">@variante.Atributos</span>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(variante.CodigoBarras) || !string.IsNullOrWhiteSpace(variante.CodigoProveedor))
+                                        {
+                                            <span class="break-words font-mono text-[10px] text-slate-400">
+                                                @string.Join(" · ", new[]
+                                                {
+                                                    string.IsNullOrWhiteSpace(variante.CodigoBarras) ? null : $"Barras {variante.CodigoBarras}",
+                                                    string.IsNullOrWhiteSpace(variante.CodigoProveedor) ? null : $"Prov. {variante.CodigoProveedor}"
+                                                }.Where(s => !string.IsNullOrWhiteSpace(s)))
+                                            </span>
+                                        }
+                                    </div>
+                                    <div class="flex shrink-0 items-center gap-3 text-right">
+                                        <div class="flex flex-col items-end gap-0.5">
+                                            <span class="font-mono text-xs font-bold text-emerald-600">@precioVariante.ToString("C2")</span>
+                                            @if (!variante.PrecioVenta.HasValue)
+                                            {
+                                                <span class="text-[10px] text-slate-400">Hereda precio base</span>
+                                            }
+                                        </div>
+                                        <span class="min-w-[56px] font-mono text-xs font-semibold text-slate-700">@variante.Stock uds</span>
+                                    </div>
+                                </div>
+                            }
                         </div>
+                        <p class="mb-0 mt-2 border-t border-slate-100 pt-2 text-[11px] leading-snug text-slate-500">
+                            En el POS puedes vender cada variante escaneando su código de barras o escribiendo su SKU<strong>@(_detailProduct.RequiereSerial ? " y el serial/IMEI de cada unidad" : "")</strong>.
+                        </p>
                     }
-                </div>
+                }
+                else if (_detalleTabActiva == "stock")
+                {
+                    <div class="flex flex-col">
+                        <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                            <span class="font-medium text-slate-500">Stock total</span>
+                            <span class="min-w-0 break-words font-mono font-medium text-slate-900">@_detailProduct.Variantes.Sum(v => v.Stock) unidades</span>
+                        </div>
+                        <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                            <span class="font-medium text-slate-500">Variantes activas</span>
+                            <span class="min-w-0 break-words font-mono font-medium text-slate-900">@_detailProduct.Variantes.Count(v => v.Activo)</span>
+                        </div>
+                        @if (_detailProduct.Variantes.Any(v => !v.Activo))
+                        {
+                            <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                                <span class="font-medium text-slate-500">Variantes inactivas</span>
+                                <span class="min-w-0 break-words font-mono font-medium text-slate-900">@_detailProduct.Variantes.Count(v => !v.Activo)</span>
+                            </div>
+                        }
+                        @if (_detailProduct.Variantes.Sum(v => v.StockMinimo) > 0)
+                        {
+                            <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                                <span class="font-medium text-slate-500">Stock mínimo acumulado</span>
+                                <span class="min-w-0 break-words font-mono font-medium text-slate-900">@_detailProduct.Variantes.Sum(v => v.StockMinimo) unidades</span>
+                            </div>
+                        }
+                        @if (_detailProduct.EsPerecedero)
+                        {
+                            <div class="grid grid-cols-1 gap-0.5 border-b border-slate-100 py-2 text-xs leading-snug last:border-b-0 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
+                                <span class="font-medium text-slate-500">Perecedero</span>
+                                <span class="min-w-0 break-words font-medium text-slate-900">Sí</span>
+                            </div>
+                        }
+                    </div>
+                }
             </div>
 
-            <div class="inv-modal-footer">
-                <button type="button" class="minimal-btn outline" @onclick="CerrarDetalle">Cerrar</button>
-                <AuthorizeView Roles="@AppPermissions.Policies.InventoryManagement">
-                    <Authorized>
-                        <button type="button" class="minimal-btn primary" @onclick="() => EditarDesdeDetalle(_detailProduct)">
-                            <i class="bi bi-pencil"></i> Editar producto
-                        </button>
-                    </Authorized>
-                </AuthorizeView>
-            </div>
+            <footer class="flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-3">
+                <span class="min-w-0 truncate font-mono text-[10px] text-slate-400">ID producto @_detailProduct.Id</span>
+                <div class="flex shrink-0 items-center gap-2">
+                    <AuthorizeView Roles="@AppPermissions.Policies.InventoryManagement">
+                        <Authorized>
+                            <button type="button"
+                                    class="inline-flex items-center gap-1.5 rounded-lg border border-blue-600 bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:border-blue-700 hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
+                                    @onclick="() => EditarDesdeDetalle(_detailProduct)">
+                                <i class="bi bi-pencil text-[11px]" aria-hidden="true"></i>
+                                Editar producto
+                            </button>
+                        </Authorized>
+                    </AuthorizeView>
+                    <button type="button"
+                            class="rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
+                            @onclick="CerrarDetalle">
+                        Cerrar
+                    </button>
+                </div>
+            </footer>
         </div>
     </div>
 }
